@@ -1,0 +1,7 @@
+{
+  "desktopPopup": true,
+  "onlyOnCoreSkuChange": false,
+  "webhookEnabled": false,
+  "webhookUrl": "",
+  "_comment": "默认平时无涨跌静默归档，仅在有商品涨跌或采集被拦截时弹出 Windows 右下角通知；如需同步推送到飞书/钉钉/企业微信群，将 webhookEnabled 改为 true 并填入机器人 webhookUrl 即可。"
+}

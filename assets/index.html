@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>淘宝/天猫店铺价格监控看板（历史追踪 · 活动日历 · 核心 SKU）</title>
+  <link rel="icon" href="data:," />
+  <!-- 零外部依赖：样式与图表均为本地纯手写，可直接双击离线打开 -->
+  <script src="./data.js"></script>
+  <style>
+    :root {
+      --bg: #f4f6f9; --card: #fff; --line: #e5e7eb; --text: #1f2937; --muted: #94a3b8; --sub: #64748b;
+      --rose: #e11d48; --rose-bg: #fff1f2; --green: #059669; --green-bg: #ecfdf5; --indigo: #4f46e5; --amber: #d97706; --amber-bg: #fffbeb;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Microsoft YaHei", "PingFang SC", -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); font-size: 13px; }
+    a { color: var(--indigo); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .num { font-variant-numeric: tabular-nums; font-family: Consolas, "Microsoft YaHei", monospace; }
+    .wrap { max-width: 1680px; margin: 0 auto; padding: 0 20px; }
+    header { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 30; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+    header .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 10px; padding-bottom: 10px; }
+    .logo { width: 36px; height: 36px; border-radius: 8px; background: var(--rose); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+    h1 { font-size: 17px; margin: 0; }
+    h2 { font-size: 14px; margin: 0; }
+    .sub { color: var(--sub); font-size: 12px; }
+    .muted { color: var(--muted); }
+    .up { color: var(--rose); font-weight: 600; }
+    .down { color: var(--green); font-weight: 600; }
+    main { padding-top: 16px; padding-bottom: 48px; display: flex; flex-direction: column; gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; box-shadow: 0 1px 2px rgba(0,0,0,.03); }
+    .card-hd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+    .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .grid { display: grid; gap: 12px; }
+    .g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .g5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    @media (max-width: 1100px) { .g5, .g4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .g3 { grid-template-columns: 1fr; } }
+    .btn { border: 1px solid var(--line); background: #fff; color: var(--text); border-radius: 7px; padding: 6px 11px; font-size: 12px; cursor: pointer; font-family: inherit; }
+    .btn:hover { background: #f1f5f9; }
+    .btn.primary { background: var(--rose); color: #fff; border-color: var(--rose); }
+    .btn.primary:hover { background: #be123c; }
+    .btn.green { background: var(--green); color: #fff; border-color: var(--green); }
+    .btn.dark, .pill.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .btn.sm { padding: 3px 8px; font-size: 11px; }
+    .pill { border: 1px solid var(--line); background: #fff; border-radius: 999px; padding: 4px 11px; font-size: 12px; cursor: pointer; font-family: inherit; color: #475569; }
+    .pill:hover { background: #f1f5f9; }
+    .pill.active:hover { background: #1e293b; }
+    .tag { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 11px; line-height: 17px; border: 1px solid transparent; margin: 1px 2px 1px 0; white-space: nowrap; }
+    .tag.rose { background: var(--rose-bg); color: #be123c; border-color: #fecdd3; }
+    .tag.amber { background: var(--amber-bg); color: #b45309; border-color: #fde68a; }
+    .tag.green { background: var(--green-bg); color: #047857; border-color: #a7f3d0; }
+    .tag.indigo { background: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+    .tag.gray { background: #f1f5f9; color: #475569; }
+    select, input[type=text], input[type=date], textarea { border: 1px solid #cbd5e1; border-radius: 7px; padding: 6px 9px; font-size: 12px; font-family: inherit; background: #fff; color: var(--text); }
+    textarea { width: 100%; resize: vertical; }
+    .kpi .label { font-size: 12px; color: var(--sub); }
+    .kpi .value { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .kpi .note { font-size: 11px; color: var(--muted); margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; }
+    th { background: #f8fafc; color: #475569; font-size: 12px; font-weight: 600; text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+    th.sortable { cursor: pointer; user-select: none; }
+    th.sortable:hover { background: #f1f5f9; color: var(--text); }
+    .mode-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; background: #fff7ed; border: 1px solid #fed7aa; border-radius: 10px; }
+    .mode-pill { border: 1px solid #fdba74; background: #fff; color: #9a3412; border-radius: 999px; padding: 5px 12px; font-size: 12px; font-weight: 600; cursor: pointer; font-family: inherit; }
+    .mode-pill:hover { background: #ffedd5; }
+    .mode-pill.active { background: var(--rose); color: #fff; border-color: var(--rose); }
+    td { padding: 7px 8px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; font-size: 12px; }
+    tr.click { cursor: pointer; }
+    tr.click:hover td { background: #f8fafc; }
+    tr.selected td { background: #fff7ed !important; }
+    .r { text-align: right; }
+    .c { text-align: center; }
+    .thumb { width: 52px; height: 52px; border-radius: 6px; border: 1px solid var(--line); object-fit: contain; background: #fff; display: block; }
+    .thumb.lg { width: 84px; height: 84px; }
+    .star { cursor: pointer; font-size: 16px; color: #cbd5e1; background: none; border: none; padding: 0 2px; }
+    .star.on { color: #f59e0b; }
+    .title-cell { max-width: 320px; line-height: 18px; }
+    .table-box { overflow-x: auto; }
+    .camp-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-height: 108px; }
+    .camp-card.now { background: #fff1f2; border-color: #fecdd3; }
+    .camp-card.next { background: #eef2ff; border-color: #c7d2fe; }
+    .camp-card.past { background: #f8fafc; }
+    .camp-card .t { font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+    .camp-card .big { font-size: 15px; font-weight: 700; }
+    .countdown { font-size: 26px; font-weight: 700; color: var(--indigo); }
+    .watch-card { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; background: #fff; }
+    .watch-card:hover { border-color: #fda4af; box-shadow: 0 2px 8px rgba(225,29,72,.08); }
+    .watch-card .price { font-size: 20px; font-weight: 700; color: var(--rose); }
+    .mini-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font-size: 11px; color: var(--sub); }
+    .mini-grid b { color: var(--text); font-weight: 600; }
+    .chart { position: relative; width: 100%; }
+    .chart svg { display: block; }
+    .tip { position: absolute; pointer-events: none; background: rgba(15,23,42,.92); color: #fff; font-size: 11px; padding: 6px 8px; border-radius: 6px; white-space: nowrap; z-index: 5; display: none; line-height: 17px; }
+    .empty { padding: 36px 0; text-align: center; color: var(--muted); }
+    .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--sub); }
+    .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+    /* 抽屉 */
+    .mask { position: fixed; inset: 0; background: rgba(15,23,42,.35); z-index: 40; display: none; }
+    .mask.show { display: block; }
+    .drawer { position: fixed; top: 0; right: 0; height: 100vh; width: min(820px, 100vw); background: #fff; z-index: 41; box-shadow: -8px 0 24px rgba(0,0,0,.12); transform: translateX(100%); transition: transform .2s ease; overflow-y: auto; }
+    .drawer.show { transform: translateX(0); }
+    .drawer .hd { position: sticky; top: 0; background: #fff; border-bottom: 1px solid var(--line); padding: 14px 18px; display: flex; gap: 12px; align-items: flex-start; z-index: 2; }
+    .drawer .bd { padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
+    .metric { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+    .metric .l { font-size: 11px; color: var(--sub); }
+    .metric .v { font-size: 16px; font-weight: 700; margin-top: 2px; }
+    .metric .n { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    /* 弹窗 */
+    .modal { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; background: rgba(15,23,42,.4); }
+    .modal.show { display: flex; }
+    .modal .box { background: #fff; border-radius: 12px; width: min(560px, 94vw); padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+    .form-row { display: grid; grid-template-columns: 90px 1fr; align-items: center; gap: 8px; }
+    .bar-row { display: grid; grid-template-columns: 170px 1fr 60px; gap: 8px; align-items: center; font-size: 11px; margin: 3px 0; }
+    .bar { height: 12px; border-radius: 3px; background: var(--rose); }
+    .bar.indigo { background: var(--indigo); }
+    .toast { position: fixed; right: 24px; bottom: 24px; background: #0f172a; color: #fff; padding: 9px 14px; border-radius: 8px; font-size: 12px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 60; }
+    .toast.show { opacity: 1; }
+    details > summary { cursor: pointer; list-style: none; }
+    details > summary::-webkit-details-marker { display: none; }
+    .warn { background: var(--amber-bg); border: 1px solid #fde68a; color: #92400e; border-radius: 8px; padding: 6px 10px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="row" style="gap:12px">
+        <div class="logo">GD</div>
+        <div>
+          <h1 id="storeTitle">店铺价格监控看板</h1>
+          <div class="sub" id="headerStats">-</div>
+        </div>
+      </div>
+      <div class="row">
+        <label class="sub">查看快照：<select id="dateSelect"></select></label>
+        <button class="btn" id="btnOpenStore">打开店铺原页 ↗</button>
+        <label class="btn">导入 JSON<input id="fileImport" type="file" accept=".json" hidden /></label>
+        <button class="btn green" id="btnExportCsv">导出 CSV（Excel）</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <!-- 一、淘宝/天猫活动日历与预告 -->
+    <section class="card">
+      <div class="card-hd">
+        <h2>淘宝/天猫活动日历与预告 <span class="sub" id="todayLabel"></span></h2>
+        <div class="row">
+          <span id="campaignDirty" class="tag amber" style="display:none">本地有未导出的修改</span>
+          <button class="btn sm" id="btnToggleCalendar">查看/管理全部活动</button>
+          <button class="btn sm primary" id="btnAddCampaign">+ 登记活动</button>
+          <button class="btn sm" id="btnExportCampaigns">导出 campaigns.json</button>
+        </div>
+      </div>
+      <div class="grid g3" id="campaignCards"></div>
+      <div id="calendarBox" style="display:none;margin-top:12px">
+        <div class="warn" style="margin-bottom:8px">来源为“预估”的活动日期按往年规律推测，不确定，以淘宝/天猫官方公告为准。修改后点“导出 campaigns.json”，保存到 TB 目录，下次运行 update_monitor.mjs 会自动合并进 data.js。</div>
+        <div class="table-box">
+          <table>
+            <thead><tr><th>状态</th><th>活动名称</th><th>开始</th><th>结束</th><th>级别</th><th>核心规则</th><th>来源</th><th>备注</th><th class="r">操作</th></tr></thead>
+            <tbody id="calendarBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- 二、核心 SKU 置顶对比 -->
+    <section class="card">
+      <div class="card-hd">
+        <h2>核心 SKU 置顶对比 <span class="sub">（点击商品行的 ★ 加入/移出；点击卡片查看单款历史）</span></h2>
+        <div class="row">
+          <span id="watchDirty" class="tag amber" style="display:none">本地有未导出的修改</span>
+          <button class="btn sm" id="btnResetWatch">恢复 data.js 中的清单</button>
+          <button class="btn sm" id="btnExportWatch">导出 watchlist.json</button>
+        </div>
+      </div>
+      <div class="grid g4" id="watchCards"></div>
+      <div style="margin-top:14px">
+        <div class="card-hd" style="margin-bottom:4px">
+          <div class="row"><b style="font-size:12px" id="watchChartTitle">核心 SKU 活动价走势对比</b><div class="legend" id="watchLegend"></div></div>
+          <div class="row" id="watchRangePills"></div>
+        </div>
+        <div class="chart" id="watchChart"></div>
+      </div>
+    </section>
+
+    <!-- 全局计价口径切换栏 -->
+    <section class="mode-bar" id="priceModeBar"></section>
+    <div id="redPacketBanner" class="warn" style="display:none"></div>
+
+    <!-- 三、KPI -->
+    <section class="grid g5" id="kpis"></section>
+
+    <!-- 四、每日登记记录 -->
+    <section class="card">
+      <details id="logDetails">
+        <summary class="card-hd" style="margin-bottom:0">
+          <h2>每日快照登记记录 <span class="sub" id="logSummary"></span></h2>
+          <span class="btn sm">展开/收起</span>
+        </summary>
+        <div class="table-box" style="margin-top:10px">
+          <table>
+            <thead><tr><th>快照时间</th><th class="r">商品数</th><th class="r">降价</th><th class="r">涨价</th><th class="r">持平</th><th class="r">新增</th><th class="r">不含淘金币均价</th><th>活动阶段</th><th>页面活动规则</th></tr></thead>
+            <tbody id="logBody"></tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+
+    <!-- 五、筛选 + 明细 -->
+    <section class="card" style="padding-bottom:6px">
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          <input id="searchInput" type="text" placeholder="搜索商品 ID 或标题关键词..." style="width:260px" />
+          <select id="sortSelect">
+            <option value="salesNum:desc">销量 ↓</option>
+            <option value="curPrice:asc">当前口径价 ↑</option>
+            <option value="curPrice:desc">当前口径价 ↓</option>
+            <option value="curDiff:asc">较上次（降幅大在前）</option>
+            <option value="curDiff:desc">较上次（涨幅大在前）</option>
+            <option value="foldNum:asc">折扣力度（折数低在前）</option>
+            <option value="vs7:asc">较7天前（降幅大在前）</option>
+            <option value="vs30:asc">较30天前（降幅大在前）</option>
+            <option value="itemId:asc">商品 ID ↑</option>
+          </select>
+        </div>
+        <div class="row" id="categoryPills"></div>
+      </div>
+      <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid #f1f5f9" id="filterPills"></div>
+    </section>
+
+    <section class="card" style="padding:0;overflow:hidden">
+      <div class="table-box">
+        <table>
+          <thead>
+            <tr>
+              <th class="c">★</th>
+              <th class="c">#</th>
+              <th>主图</th>
+              <th>商品 ID</th>
+              <th>商品名称 / 类目</th>
+              <th class="r sortable" data-sort="salesNum">销量</th>
+              <th class="r">实付展示价</th>
+              <th class="r">首单礼金</th>
+              <th class="r">淘金币</th>
+              <th class="r sortable" data-sort="curPrice" id="thMainPrice" style="color:var(--rose)">实付到手价</th>
+              <th class="r">排除首单标价</th>
+              <th class="r sortable" data-sort="curDiff">较上次</th>
+              <th class="r sortable" data-sort="foldNum">折数 / 基准</th>
+              <th>折扣类型</th>
+              <th class="r sortable" data-sort="vs7">较7天前</th>
+              <th class="r sortable" data-sort="vs30">较30天前</th>
+              <th class="r">近7天 低/高</th>
+              <th class="r">近30天均价</th>
+              <th>近30天走势</th>
+              <th>活动 / 提示</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody"></tbody>
+        </table>
+      </div>
+      <div id="emptyState" class="empty" style="display:none">没有匹配的商品，请调整筛选条件</div>
+    </section>
+
+    <!-- 六、店铺结构概览 -->
+    <section class="grid g3" style="grid-template-columns:1fr 1fr">
+      <div class="card"><div class="card-hd"><h2>销量 TOP10（当前快照）</h2></div><div id="topSales"></div></div>
+      <div class="card"><div class="card-hd"><h2 id="priceBandsTitle">活动价价格带分布</h2></div><div id="priceBands"></div></div>
+    </section>
+  </main>
+
+  <!-- 单款历史详情抽屉 -->
+  <div class="mask" id="mask"></div>
+  <aside class="drawer" id="drawer">
+    <div class="hd" id="drawerHd"></div>
+    <div class="bd" id="drawerBd"></div>
+  </aside>
+
+  <!-- 活动登记弹窗 -->
+  <div class="modal" id="campaignModal">
+    <div class="box">
+      <h2 id="campaignModalTitle">登记活动</h2>
+      <div class="form-row"><span>活动名称</span><input type="text" id="cfName" placeholder="如：2026 双12" /></div>
+      <div class="form-row"><span>开始日期</span><input type="date" id="cfStart" /></div>
+      <div class="form-row"><span>结束日期</span><input type="date" id="cfEnd" /></div>
+      <div class="form-row"><span>活动级别</span><select id="cfLevel"><option>S级大促</option><option>A级活动</option><option>日常活动</option></select></div>
+      <div class="form-row"><span>信息来源</span><select id="cfSource"><option>官方公告</option><option>页面实测</option><option>预估</option><option>手动登记</option></select></div>
+      <div class="form-row"><span>核心规则</span><textarea id="cfRules" rows="2" placeholder="如：跨店满300减50；官方立减15%"></textarea></div>
+      <div class="form-row"><span>备注</span><textarea id="cfNote" rows="2"></textarea></div>
+      <div class="row" style="justify-content:flex-end">
+        <button class="btn" id="cfCancel">取消</button>
+        <button class="btn primary" id="cfSave">保存</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ════════════════════ 基础工具 ════════════════════
+    const RAW = window.SHOP_MONITOR_DATA || {};
+    const CFG = RAW.config || {};
+    const CATEGORY_RULES = (Array.isArray(CFG.categoryRules) ? CFG.categoryRules : [])
+      .filter((r) => r && r.name && Array.isArray(r.keywords) && r.keywords.length)
+      .map((r) => ({ name: String(r.name), re: new RegExp(r.keywords.map((k) => String(k).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "i") }));
+    (() => {
+      const latest = (RAW.reports || [])[0] || {};
+      const name = CFG.storeName || latest.store || "";
+      if (name) { document.title = `${name} · 价格监控看板`; const h = document.getElementById("storeTitle"); if (h) h.textContent = `${name} · 价格监控看板`; }
+    })();
+    const DAY = 24 * 60 * 60 * 1000;
+    const LS_CAMPAIGNS = "shop_monitor_campaigns_v1";
+    const LS_WATCH = "shop_monitor_watchlist_v1";
+    const PALETTE = ["#e11d48", "#4f46e5", "#059669", "#d97706", "#0891b2", "#7c3aed", "#db2777", "#65a30d"];
+    const pad = (n) => String(n).padStart(2, "0");
+
+    function parseTs(label) {
+      const m = String(label || "").match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?/);
+      if (!m) return NaN;
+      return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)).getTime();
+    }
+    const dayKey = (l) => String(l || "").slice(0, 10);
+    function todayKey() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+    function dayDiff(a, b) { return Math.round((parseTs(b) - parseTs(a)) / DAY); }
+    function fmtTs(ts, withTime) { const d = new Date(ts); const s = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; return withTime ? `${s} ${pad(d.getHours())}:${pad(d.getMinutes())}` : s; }
+    const isNum = (n) => typeof n === "number" && !isNaN(n);
+    const money = (n) => (isNum(n) ? `¥${n.toFixed(2)}` : "-");
+    function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+    function diffHtml(d, emptyText = "-") {
+      if (!isNum(d)) return `<span class="muted">${emptyText}</span>`;
+      if (Math.abs(d) < 0.005) return `<span class="muted">持平</span>`;
+      return d > 0 ? `<span class="up">+¥${d.toFixed(2)}</span>` : `<span class="down">-¥${Math.abs(d).toFixed(2)}</span>`;
+    }
+    const LS_PRICEMODE = "shop_monitor_pricemode_v2";
+    const LS_EXCLUDE_COIN = "shop_monitor_exclude_coin_v1";
+    const PRICE_MODES = {
+      display: { label: "实付到手价（含首单+金币）", short: "实付到手价", note: "与页面红字价格完全一致（保留首单礼金与淘金币抵扣，如 ¥45.02）" },
+      activity: { label: "含首单价（仅不含金币）", short: "含首单价", note: "保留首单礼金，仅加回淘金币与偶发限时红包（如 ¥46.00）" },
+      excludeFirst: { label: "排除首单标价（优惠前）", short: "排除首单标价", note: "单独剔除首单礼金、淘金币与红包后的商家优惠前标价（如 ¥49.00）" },
+      origin: { label: "专柜/划线原价", short: "实测原价", note: "仅展示页面划线原价或核心 SKU 手动录入的专柜吊牌原价" }
+    };
+    function firstOrderOf(it) {
+      if (!it) return 0;
+      if (isNum(it.firstOrderDiscount) && it.firstOrderDiscount > 0) return Number(it.firstOrderDiscount.toFixed(2));
+      if (isNum(it.displayPrice) && Number(it.coinDiscount || 0) > 0) {
+        const coin = Number(it.coinDiscount);
+        const rp = Number(it.redPacketDiscount || 0);
+        const base = Number((coin / 0.02).toFixed(2));
+        const gap = Number((base - (it.displayPrice + coin + rp)).toFixed(2));
+        if (base >= 15 && Math.abs(base - Math.round(base)) < 0.02 && gap >= 1 && gap <= 15 && Math.abs(gap - Math.round(gap)) < 0.02 && gap / base <= 0.22) {
+          return Math.round(gap);
+        }
+      }
+      return 0;
+    }
+    function noCoinOf(it) {
+      if (isNum(it.displayPrice)) return Number((it.displayPrice + Number(it.coinDiscount || 0)).toFixed(2));
+      if (isNum(it.noCoinPrice)) return it.noCoinPrice;
+      if (isNum(it.netPrice)) return it.netPrice;
+      return null;
+    }
+    function activityPriceOf(it) {
+      if (isNum(it.displayPrice)) {
+        return Number((it.displayPrice + Number(it.coinDiscount || 0) + Number(it.redPacketDiscount || 0)).toFixed(2));
+      }
+      if (isNum(it.activityPrice)) return it.activityPrice;
+      return noCoinOf(it);
+    }
+    function excludeFirstOrderOf(it) {
+      if (isNum(it.beforeFirstOrderPrice) && it.beforeFirstOrderPrice > 0) return it.beforeFirstOrderPrice;
+      const act = activityPriceOf(it);
+      return isNum(act) ? Number((act + firstOrderOf(it)).toFixed(2)) : null;
+    }
+    function effectiveDisplayOf(it) {
+      if (!it) return null;
+      return state.excludeCoin ? noCoinOf(it) : (isNum(it.displayPrice) ? it.displayPrice : null);
+    }
+    function priceOf(it, mode = state.priceMode) {
+      if (!it) return null;
+      if (mode === "display") return effectiveDisplayOf(it);
+      if (mode === "activity") return activityPriceOf(it);
+      if (mode === "excludeFirst") return excludeFirstOrderOf(it);
+      if (mode === "origin") return isNum(it.originPrice) ? it.originPrice : watchOriginOf(it.itemId);
+      const disp = effectiveDisplayOf(it);
+      return isNum(disp) ? disp : activityPriceOf(it);
+    }
+    function activityTagOf(it) {
+      if (it.activityTag) return String(it.activityTag);
+      const p = String(it.platformPromo || "");
+      const f = String(it.firstOrderPromo || "");
+      if (/官方立减|跨店满/.test(p)) return "官方立减/跨店";
+      if (/平台加补后|补贴后|百亿补贴|聚划算/.test(p)) return "平台补贴/加补";
+      if (/品牌新客补贴/.test(p) || f) return "品牌新客/首单";
+      return "纯日常无活动";
+    }
+    function modeMeta() {
+      const base = PRICE_MODES[state.priceMode] || PRICE_MODES.activity;
+      if (state.excludeCoin && state.priceMode === "display") {
+        return {
+          label: "实付到手价（已取消淘金币）",
+          short: "实付价(不含金币)",
+          note: "已取消淘金币抵扣（仅保留首单礼金，不计淘金币，如 ¥35.00）"
+        };
+      }
+      return base;
+    }
+    function parseSalesNum(text) {
+      if (!text) return 0;
+      const s = String(text).replace(/,/g, "");
+      const w = s.match(/([\d.]+)\s*万/);
+      if (w) return Math.round(parseFloat(w[1]) * 10000);
+      const n = s.match(/(\d+)/);
+      return n ? parseInt(n[1], 10) : 0;
+    }
+    function detectCategory(t) {
+      t = t || "";
+      for (const r of CATEGORY_RULES) if (r.re.test(t)) return r.name;
+      return CATEGORY_RULES.length ? "其他" : "未分类";
+    }
+    function showToast(msg) { const el = document.getElementById("toast"); el.textContent = msg; el.classList.add("show"); setTimeout(() => el.classList.remove("show"), 1800); }
+    function download(name, text, mime = "application/json") {
+      const blob = new Blob([text], { type: `${mime};charset=utf-8` });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a"); a.href = url; a.download = name; a.click();
+      URL.revokeObjectURL(url);
+    }
+    function loadLS(key) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : null; } catch { return null; } }
+
+    // ════════════════════ 数据准备 ════════════════════
+    let reports = [];
+    let history = new Map();   // itemId -> 升序快照点
+    let latestMeta = new Map(); // itemId -> 最近一次出现的标题/主图
+
+    function prepareData(rawReports) {
+      reports = (rawReports || []).map((r) => ({ ...r, ts: parseTs(r.date) })).filter((r) => !isNaN(r.ts)).sort((a, b) => b.ts - a.ts);
+      history = new Map();
+      latestMeta = new Map();
+      for (const r of reports) {
+        for (const it of r.items || []) {
+          const noCoin = noCoinOf(it);
+          const actPrice = activityPriceOf(it);
+          const fo = firstOrderOf(it);
+          const bfPrice = excludeFirstOrderOf(it);
+          const id = String(it.itemId || "");
+          if (!id || (noCoin === null && actPrice === null && !isNum(it.displayPrice))) continue;
+          if (!history.has(id)) history.set(id, []);
+          history.get(id).push({
+            itemId: id,
+            ts: r.ts, date: r.date, displayPrice: it.displayPrice, coinDiscount: Number(it.coinDiscount || 0),
+            redPacketDiscount: Number(it.redPacketDiscount || 0), firstOrderDiscount: fo,
+            noCoinPrice: noCoin, netPrice: noCoin, activityPrice: actPrice, beforeFirstOrderPrice: bfPrice,
+            originPrice: isNum(it.originPrice) ? it.originPrice : null,
+            activityTag: activityTagOf(it),
+            salesText: it.salesText || "", platformPromo: it.platformPromo || "", firstOrderPromo: it.firstOrderPromo || (fo > 0 ? `首单礼金¥${fo}` : ""), priceDiff: it.priceDiff
+          });
+          if (!latestMeta.has(id)) latestMeta.set(id, { title: it.title || "", imageUrl: it.imageUrl || "" });
+        }
+      }
+      for (const l of history.values()) l.sort((a, b) => a.ts - b.ts);
+      analysisCache.clear();
+    }
+
+    const savedMode = localStorage.getItem(LS_PRICEMODE);
+    const state = {
+      idx: 0, priceMode: (savedMode && PRICE_MODES[savedMode]) ? savedMode : "display", excludeCoin: localStorage.getItem(LS_EXCLUDE_COIN) === "1", search: "", sort: "salesNum:desc", category: "全部", filter: "all",
+      campaigns: loadLS(LS_CAMPAIGNS) || (RAW.campaigns || []),
+      watch: loadLS(LS_WATCH) || (RAW.watchlist || []),
+      watchRange: 30, drawerId: null, drawerRange: 30, showCalendar: false, editingCampaignId: null
+    };
+
+    // ════════════════════ 活动日历工具 ════════════════════
+    function campaignsOn(day) { return state.campaigns.filter((c) => c.startDate <= day && day <= c.endDate); }
+    function isBigPromo(c) { return /S级|A级/.test(c.level || ""); }
+    function campaignStatus(c, day) { if (c.endDate < day) return "已结束"; if (c.startDate > day) return "未开始"; return "进行中"; }
+    function campaignBands(xMin, xMax) {
+      return state.campaigns.map((c) => ({ start: parseTs(c.startDate), end: parseTs(c.endDate) + DAY, label: c.name, big: isBigPromo(c) }))
+        .filter((b) => b.end > xMin && b.start < xMax);
+    }
+
+    // ════════════════════ 历史统计（按当前计价口径动态计算） ════════════════════
+    function windowPts(id, endTs, days, mode = state.priceMode) {
+      const h = history.get(id) || [];
+      return h.filter((p) => p.ts <= endTs && (days == null || p.ts >= endTs - days * DAY) && isNum(priceOf(p, mode)));
+    }
+    function statsOf(pts, mode = state.priceMode) {
+      const valid = pts.filter((p) => isNum(priceOf(p, mode)));
+      if (!valid.length) return null;
+      let min = valid[0], max = valid[0], sum = 0;
+      for (const p of valid) {
+        const v = priceOf(p, mode);
+        if (v < priceOf(min, mode)) min = p;
+        if (v > priceOf(max, mode)) max = p;
+        sum += v;
+      }
+      return { min: priceOf(min, mode), minDate: min.date, max: priceOf(max, mode), maxDate: max.date, avg: sum / valid.length, count: valid.length };
+    }
+    function priceAt(id, ts, mode = state.priceMode) {
+      let r = null;
+      for (const p of history.get(id) || []) { if (p.ts <= ts && isNum(priceOf(p, mode))) r = p; else if (p.ts > ts) break; }
+      return r;
+    }
+    function prevPointBefore(id, ts, mode = state.priceMode) {
+      let r = null;
+      for (const p of history.get(id) || []) { if (p.ts < ts && isNum(priceOf(p, mode))) r = p; else if (p.ts >= ts) break; }
+      return r;
+    }
+    const analysisCache = new Map();
+    function analyze(id, endTs, curVal, mode = state.priceMode) {
+      const key = `${id}@${endTs}@${mode}`;
+      if (analysisCache.has(key)) return analysisCache.get(key);
+      const all = windowPts(id, endTs, null, mode);
+      const sAllAct = statsOf(windowPts(id, endTs, null, "activity"), "activity");
+      const firstTs = all.length ? all[0].ts : endTs;
+      const span = Math.floor((endTs - firstTs) / DAY) + 1;
+      const w7 = windowPts(id, endTs, 7, mode), w30 = windowPts(id, endTs, 30, mode);
+      const s7 = statsOf(w7, mode), s30 = statsOf(w30, mode);
+      const p7 = statsOf(w7.filter((p) => p.ts < endTs), mode), p30 = statsOf(w30.filter((p) => p.ts < endTs), mode);
+      const prevPt = prevPointBefore(id, endTs, mode);
+      const b7 = priceAt(id, endTs - 7 * DAY, mode), b30 = priceAt(id, endTs - 30 * DAY, mode);
+      const flags = [];
+      if (isNum(curVal) && p7 && curVal < p7.min) flags.push("创近7天新低");
+      if (isNum(curVal) && p30 && curVal < p30.min) flags.push("创近30天新低");
+      if (isNum(curVal) && p30 && curVal > p30.max) flags.push("高于近30天最高");
+      if (isNum(curVal) && s30 && s30.max > s30.min && curVal <= s30.min && !flags.includes("创近30天新低")) flags.push("处于近30天低位");
+      const res = {
+        span, s7, s30, sAllAct, flags, count: all.length, days: new Set(all.map((p) => dayKey(p.date))).size,
+        curDiff: prevPt && isNum(curVal) ? Number((curVal - priceOf(prevPt, mode)).toFixed(2)) : null,
+        vs7: b7 && isNum(curVal) ? Number((curVal - priceOf(b7, mode)).toFixed(2)) : null,
+        vs30: b30 && isNum(curVal) ? Number((curVal - priceOf(b30, mode)).toFixed(2)) : null,
+        below30avg: !!(s30 && s30.count > 1 && isNum(curVal) && curVal < s30.avg - 0.005)
+      };
+      analysisCache.set(key, res);
+      return res;
+    }
+
+    // ════════════════════ SVG 折线图（零依赖） ════════════════════
+    function lineChart(el, opt) {
+      const series = opt.series.filter((s) => s.points.length);
+      const allPts = series.flatMap((s) => s.points);
+      if (!allPts.length) { el.innerHTML = `<div class="empty">该区间暂无登记数据</div>`; return; }
+      const W = Math.max(320, el.clientWidth || 600), H = opt.height || 260;
+      const P = { l: 56, r: 18, t: 22, b: 30 };
+      let xMin = opt.xMin ?? Math.min(...allPts.map((p) => p.ts));
+      let xMax = opt.xMax ?? Math.max(...allPts.map((p) => p.ts));
+      if (xMax - xMin < DAY) { const mid = (xMax + xMin) / 2; xMin = mid - DAY; xMax = mid + DAY; }
+      const vals = allPts.map((p) => p.v);
+      let yMin = Math.min(...vals), yMax = Math.max(...vals);
+      const padY = (yMax - yMin) * 0.18 || Math.max(1, yMax * 0.06);
+      yMin = Math.max(0, yMin - padY); yMax = yMax + padY;
+      const X = (ts) => P.l + ((ts - xMin) / (xMax - xMin)) * (W - P.l - P.r);
+      const Y = (v) => P.t + (1 - (v - yMin) / (yMax - yMin)) * (H - P.t - P.b);
+      let svg = `<svg width="${W}" height="${H}" xmlns="http://www.w3.org/2000/svg" font-family="Microsoft YaHei" font-size="11">`;
+      // 活动阴影区间
+      for (const b of opt.bands || []) {
+        const s = X(Math.max(b.start, xMin)), e = X(Math.min(b.end, xMax));
+        if (e - s < 1) continue;
+        const fill = b.big ? "rgba(225,29,72,0.09)" : "rgba(79,70,229,0.08)";
+        svg += `<rect x="${s}" y="${P.t}" width="${e - s}" height="${H - P.t - P.b}" fill="${fill}"><title>${esc(b.label)}</title></rect>`;
+        svg += `<text x="${s + 3}" y="${P.t - 6}" fill="${b.big ? "#be123c" : "#4338ca"}">${esc(b.label.length > 10 ? b.label.slice(0, 10) + "…" : b.label)}</text>`;
+      }
+      // Y 轴网格
+      for (let i = 0; i <= 4; i++) {
+        const v = yMin + ((yMax - yMin) * i) / 4, y = Y(v);
+        svg += `<line x1="${P.l}" x2="${W - P.r}" y1="${y}" y2="${y}" stroke="#eef2f7"/><text x="${P.l - 6}" y="${y + 4}" text-anchor="end" fill="#94a3b8">¥${v.toFixed(1)}</text>`;
+      }
+      // X 轴刻度
+      const withTime = xMax - xMin < 3 * DAY;
+      for (let i = 0; i <= 5; i++) {
+        const ts = xMin + ((xMax - xMin) * i) / 5;
+        svg += `<text x="${X(ts)}" y="${H - 10}" text-anchor="middle" fill="#94a3b8">${fmtTs(ts, withTime)}</text>`;
+      }
+      // 折线
+      for (const s of series) {
+        const pts = [...s.points].sort((a, b) => a.ts - b.ts);
+        const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p.ts).toFixed(1)},${Y(p.v).toFixed(1)}`).join(" ");
+        svg += `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" ${s.dash ? 'stroke-dasharray="5 4"' : ""}/>`;
+        for (const p of pts) svg += `<circle cx="${X(p.ts)}" cy="${Y(p.v)}" r="3" fill="#fff" stroke="${s.color}" stroke-width="2"/>`;
+      }
+      svg += `<line id="vline" x1="0" x2="0" y1="${P.t}" y2="${H - P.b}" stroke="#94a3b8" stroke-dasharray="3 3" style="display:none"/>`;
+      svg += `<rect x="${P.l}" y="${P.t}" width="${W - P.l - P.r}" height="${H - P.t - P.b}" fill="transparent" class="hover-layer"/>`;
+      svg += `</svg>`;
+      el.innerHTML = svg + `<div class="tip"></div>`;
+
+      const tsList = [...new Set(allPts.map((p) => p.ts))].sort((a, b) => a - b);
+      const layer = el.querySelector(".hover-layer"), tip = el.querySelector(".tip"), vline = el.querySelector("#vline");
+      layer.addEventListener("mousemove", (e) => {
+        const rect = el.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        let best = tsList[0];
+        for (const t of tsList) if (Math.abs(X(t) - mx) < Math.abs(X(best) - mx)) best = t;
+        const rows = series.map((s) => {
+          const p = s.points.find((q) => q.ts === best);
+          return p ? `<div><span style="color:${s.color}">●</span> ${esc(s.name)}：${money(p.v)}${p.extra ? " " + esc(p.extra) : ""}</div>` : "";
+        }).join("");
+        const d = new Date(best);
+        const label = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+        const campNames = campaignsOn(label.slice(0, 10)).map((c) => c.name).join("、");
+        tip.innerHTML = `<div style="font-weight:700">${label}</div>${rows}${campNames ? `<div style="color:#fda4af">活动：${esc(campNames)}</div>` : ""}`;
+        tip.style.display = "block";
+        const x = X(best);
+        vline.setAttribute("x1", x); vline.setAttribute("x2", x); vline.style.display = "block";
+        const tw = tip.offsetWidth;
+        tip.style.left = `${Math.min(Math.max(0, x + 12), W - tw - 4)}px`;
+        tip.style.top = `${P.t + 4}px`;
+      });
+      layer.addEventListener("mouseleave", () => { tip.style.display = "none"; vline.style.display = "none"; });
+    }
+
+    function sparkline(id, endTs) {
+      const pts = windowPts(id, endTs, 30);
+      if (pts.length < 2) return `<span class="muted" style="font-size:11px">${pts.length ? "仅1次登记" : "-"}</span>`;
+      const W = 92, H = 26;
+      const vs = pts.map((p) => priceOf(p));
+      const min = Math.min(...vs), max = Math.max(...vs);
+      const t0 = pts[0].ts, t1 = pts[pts.length - 1].ts || t0 + 1;
+      const X = (t) => 2 + ((t - t0) / Math.max(1, t1 - t0)) * (W - 4);
+      const Y = (v) => (max === min ? H / 2 : 3 + (1 - (v - min) / (max - min)) * (H - 6));
+      const d = pts.map((p, i) => `${i ? "L" : "M"}${X(p.ts).toFixed(1)},${Y(priceOf(p)).toFixed(1)}`).join(" ");
+      const last = vs[vs.length - 1], first = vs[0];
+      const color = last < first ? "#059669" : last > first ? "#e11d48" : "#64748b";
+      return `<svg width="${W}" height="${H}"><path d="${d}" fill="none" stroke="${color}" stroke-width="1.6"/></svg>`;
+    }
+
+    // ════════════════════ 当前快照商品列表 ════════════════════
+    function currentReport() { return reports[state.idx]; }
+    function isWatched(id) { return state.watch.some((w) => String(w.itemId) === String(id)); }
+
+    function watchOriginOf(id) {
+      const w = state.watch.find((x) => String(x.itemId) === String(id));
+      return w && isNum(w.originPrice) && w.originPrice > 0 ? w.originPrice : null;
+    }
+    function discountInfoOf(it, histMaxPrice) {
+      const parts = [];
+      const p = String(it.platformPromo || "");
+      const fo = firstOrderOf(it);
+      if (/官方立减|跨店/.test(p)) parts.push("官方立减/跨店");
+      else if (/平台加补|补贴后|百亿补贴|聚划算/.test(p)) parts.push("平台补贴");
+      if (fo > 0) parts.push(`首单-¥${fo.toFixed(0)}`);
+      else if (/品牌新客/.test(p) || it.firstOrderPromo) parts.push("新客补贴");
+      if (Number(it.redPacketDiscount || 0) > 0) parts.push(`红包-¥${Number(it.redPacketDiscount).toFixed(0)}`);
+      if (!state.excludeCoin && Number(it.coinDiscount || 0) > 0) parts.push(`金币-¥${Number(it.coinDiscount).toFixed(2)}`);
+      const discountType = parts.length ? parts.join(" + ") : "日常标价";
+
+      const pageOrigin = isNum(it.originPrice) && it.originPrice > 0 ? it.originPrice : null;
+      const manualOrigin = watchOriginOf(it.itemId);
+      const bfPrice = excludeFirstOrderOf(it);
+      const act = activityPriceOf(it);
+      const refOrigin = pageOrigin || manualOrigin;
+      const refSource = pageOrigin
+        ? "划线原价"
+        : manualOrigin
+          ? "录入原价"
+          : isNum(bfPrice) && isNum(act) && bfPrice > act
+            ? "优惠前"
+            : isNum(histMaxPrice) && histMaxPrice > 0
+              ? "历史最高"
+              : "";
+      const basePrice =
+        refOrigin ||
+        (isNum(bfPrice) && isNum(act) && bfPrice > act ? bfPrice : null) ||
+        (isNum(histMaxPrice) && histMaxPrice > 0 ? histMaxPrice : null);
+
+      const disp = effectiveDisplayOf(it);
+      const actFold = basePrice && isNum(act) && basePrice > 0 ? Number(((act / basePrice) * 10).toFixed(1)) : null;
+      const dispFold = basePrice && isNum(disp) && basePrice > 0 ? Number(((disp / basePrice) * 10).toFixed(1)) : null;
+      const stackFold = isNum(act) && isNum(disp) && act > 0 ? Number(((disp / act) * 10).toFixed(1)) : null;
+
+      let foldHtml = `<span class="muted">原位</span>`;
+      let foldText = "日常原位";
+      let foldNum = 10;
+      if (refOrigin && actFold !== null) {
+        foldNum = dispFold ?? actFold;
+        foldText = `${actFold.toFixed(1)}折(${refSource}¥${refOrigin.toFixed(0)}${dispFold !== null && dispFold < actFold ? `,到手${dispFold.toFixed(1)}折` : ""})`;
+        foldHtml = `<b class="${actFold < 9.5 ? "down" : ""}">${actFold.toFixed(1)}折</b> <span class="muted">/${refSource}¥${refOrigin.toFixed(0)}</span>${dispFold !== null && dispFold < actFold ? `<div class="sub">到手 ${dispFold.toFixed(1)}折</div>` : ""}`;
+      } else if (basePrice && dispFold !== null && dispFold < 9.95 && refSource === "优惠前") {
+        foldNum = dispFold;
+        foldText = `到手${dispFold.toFixed(1)}折(优惠前¥${basePrice.toFixed(0)})`;
+        foldHtml = `<b class="down">到手 ${dispFold.toFixed(1)}折</b> <span class="muted">/优惠前¥${basePrice.toFixed(0)}</span>`;
+      } else if (basePrice && actFold !== null && actFold < 9.95) {
+        foldNum = dispFold ?? actFold;
+        foldText = `${actFold.toFixed(1)}折(较历史¥${basePrice.toFixed(0)}${dispFold !== null && dispFold < actFold ? `,到手${dispFold.toFixed(1)}折` : ""})`;
+        foldHtml = `<b class="down">${actFold.toFixed(1)}折</b> <span class="muted">/历史¥${basePrice.toFixed(0)}</span>${dispFold !== null && dispFold < actFold ? `<div class="sub">到手 ${dispFold.toFixed(1)}折</div>` : ""}`;
+      } else if (stackFold !== null && stackFold < 9.95) {
+        foldNum = stackFold;
+        foldText = `日常原位(叠金币${stackFold.toFixed(1)}折)`;
+        foldHtml = `<span class="muted">日常原位</span><div class="sub" style="color:var(--amber)">到手 ${stackFold.toFixed(1)}折</div>`;
+      }
+      return { discountType, foldHtml, foldText, foldNum, actFold, dispFold, stackFold, refOrigin, refSource };
+    }
+
+    function enrichedItems() {
+      const r = currentReport();
+      if (!r) return [];
+      const hasEarlier = reports.some((x) => x.ts < r.ts);
+      return (r.items || []).map((it) => {
+        const id = String(it.itemId);
+        const curPrice = priceOf(it);
+        const fo = firstOrderOf(it);
+        const bfPrice = excludeFirstOrderOf(it);
+        const a = analyze(id, r.ts, curPrice);
+        const actTag = activityTagOf(it);
+        const disc = discountInfoOf(it, a.sAllAct ? a.sAllAct.max : null);
+        return {
+          ...it, itemId: id, firstOrderDiscount: fo, beforeFirstOrderPrice: bfPrice,
+          noCoinPrice: noCoinOf(it), activityPrice: activityPriceOf(it),
+          curPrice, curDiff: a.curDiff, activityTag: actTag, disc, foldNum: disc.foldNum,
+          salesNum: parseSalesNum(it.salesText), category: detectCategory(it.title),
+          a, isNew: hasEarlier && (a.curDiff === null && isNum(curPrice)), watched: isWatched(id)
+        };
+      });
+    }
+
+    const FILTERS = [
+      ["all", "全部"], ["watch", "★ 核心 SKU"], ["has_first_order", "有首单礼金"], ["drop", "较上次降价"], ["rise", "较上次涨价"], ["under85", "8.5折及以下"],
+      ["low30", "近30天低位/新低"], ["act_platform", "仅平台活动/补贴"], ["act_newuser", "品牌新客/首单"],
+      ["act_none", "无活动日常款"], ["has_coin", "可叠淘金币"], ["added", "本次新增"]
+    ];
+    function applyFilter(list) {
+      const f = state.filter;
+      if (f === "watch") return list.filter((x) => x.watched);
+      if (f === "has_first_order") return list.filter((x) => Number(x.firstOrderDiscount || 0) > 0 || /首单/.test(String(x.firstOrderPromo || "")));
+      if (f === "under85") return list.filter((x) => isNum(x.foldNum) && x.foldNum <= 8.5);
+      if (f === "act_platform") return list.filter((x) => x.activityTag === "平台补贴/加补" || x.activityTag === "官方立减/跨店");
+      if (f === "act_newuser") return list.filter((x) => x.activityTag === "品牌新客/首单");
+      if (f === "act_none") return list.filter((x) => x.activityTag === "纯日常无活动");
+      if (f === "has_coin") return list.filter((x) => Number(x.coinDiscount || 0) > 0);
+      if (f === "drop") return list.filter((x) => isNum(x.curDiff) && x.curDiff < 0);
+      if (f === "rise") return list.filter((x) => isNum(x.curDiff) && x.curDiff > 0);
+      if (f === "low30") return list.filter((x) => x.a.flags.some((t) => /近30天(新低|低位)/.test(t)));
+      if (f === "added") return list.filter((x) => x.isNew);
+      return list;
+    }
+
+    function filteredSorted() {
+      let list = enrichedItems();
+      const q = state.search.trim().toLowerCase();
+      if (q) list = list.filter((x) => x.itemId.includes(q) || String(x.title).toLowerCase().includes(q));
+      if (state.category !== "全部") list = list.filter((x) => x.category === state.category);
+      list = applyFilter(list);
+      const [key, dir] = state.sort.split(":");
+      const val = (x) => {
+        if (key === "itemId") return Number(x.itemId);
+        if (key === "vs7") return isNum(x.a.vs7) ? x.a.vs7 : (dir === "asc" ? 1e9 : -1e9);
+        if (key === "vs30") return isNum(x.a.vs30) ? x.a.vs30 : (dir === "asc" ? 1e9 : -1e9);
+        if (key === "curDiff") return isNum(x.curDiff) ? x.curDiff : (dir === "asc" ? 1e9 : -1e9);
+        if (key === "foldNum") return isNum(x.foldNum) ? x.foldNum : 10;
+        if (key === "curPrice") return isNum(x.curPrice) ? x.curPrice : (dir === "asc" ? 1e9 : -1e9);
+        return x[key] ?? 0;
+      };
+      list.sort((a, b) => (dir === "asc" ? val(a) - val(b) : val(b) - val(a)));
+      // 核心 SKU 始终置顶
+      list.sort((a, b) => (b.watched ? 1 : 0) - (a.watched ? 1 : 0));
+      return list;
+    }
+
+    // ════════════════════ 渲染：头部 / 活动 ════════════════════
+    function renderHeader() {
+      const days = new Set(reports.map((r) => dayKey(r.date))).size;
+      const latest = reports[0];
+      document.getElementById("headerStats").textContent =
+        `已累计监控 ${days} 天 · ${reports.length} 次快照 · 最新快照 ${latest ? latest.date : "-"} · 数据生成于 ${RAW.generatedAt || "-"}`;
+      const sel = document.getElementById("dateSelect");
+      sel.innerHTML = reports.map((r, i) => `<option value="${i}">${esc(r.date)}（${(r.items || []).length}款）</option>`).join("");
+      sel.value = String(state.idx);
+    }
+
+    function renderCampaigns() {
+      const day = todayKey();
+      document.getElementById("todayLabel").textContent = `今天 ${day}`;
+      const cur = campaignsOn(day);
+      const upcoming = state.campaigns.filter((c) => c.startDate > day).sort((a, b) => a.startDate.localeCompare(b.startDate));
+      const recent = state.campaigns.filter((c) => c.endDate < day).sort((a, b) => b.endDate.localeCompare(a.endDate)).slice(0, 2);
+      const srcTag = (c) => `<span class="tag ${c.source === "预估" ? "amber" : /页面实测|页面自动检测/.test(c.source || "") ? "green" : "indigo"}">${esc(c.source || "-")}</span>`;
+      const next = upcoming[0];
+      document.getElementById("campaignCards").innerHTML = `
+        <div class="camp-card now">
+          <div class="t">当前进行中</div>
+          ${cur.length ? cur.map((c) => `<div class="big">${esc(c.name)} ${srcTag(c)}</div><div class="sub">${c.startDate} ~ ${c.endDate} · ${esc(c.level)}</div><div style="margin-top:4px">${esc(c.rules || "规则待补充")}</div>`).join('<hr style="border:none;border-top:1px dashed #fecdd3;margin:6px 0">') : `<div class="big muted">日常销售期</div><div class="sub">今日无登记活动</div>`}
+        </div>
+        <div class="camp-card next">
+          <div class="t">下一场活动预告</div>
+          ${next ? `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="big">${esc(next.name)} ${srcTag(next)}</div><div class="sub">${next.startDate} ~ ${next.endDate} · ${esc(next.level)}</div><div style="margin-top:4px">${esc(next.rules || "规则待公布")}</div></div><div style="text-align:right"><div class="countdown num">${dayDiff(day, next.startDate)}</div><div class="sub">天后开始</div></div></div>
+            ${upcoming[1] ? `<div class="sub" style="margin-top:6px">再下一场：${esc(upcoming[1].name)}（${upcoming[1].startDate}）</div>` : ""}` : `<div class="big muted">暂无登记</div><div class="sub">点击右上角“登记活动”添加</div>`}
+        </div>
+        <div class="camp-card past">
+          <div class="t">近期已结束（复盘参考）</div>
+          ${recent.length ? recent.map((c) => `<div><b>${esc(c.name)}</b> ${srcTag(c)}<div class="sub">${c.startDate} ~ ${c.endDate} · ${esc(c.level)}</div></div>`).join('<div style="height:6px"></div>') : `<div class="muted">暂无</div>`}
+        </div>`;
+
+      document.getElementById("calendarBox").style.display = state.showCalendar ? "block" : "none";
+      const list = [...state.campaigns].sort((a, b) => a.startDate.localeCompare(b.startDate));
+      document.getElementById("calendarBody").innerHTML = list.map((c) => {
+        const st = campaignStatus(c, day);
+        const stTag = st === "进行中" ? "rose" : st === "未开始" ? "indigo" : "gray";
+        return `<tr>
+          <td><span class="tag ${stTag}">${st}</span></td>
+          <td><b>${esc(c.name)}</b></td><td class="num">${c.startDate}</td><td class="num">${c.endDate}</td>
+          <td>${esc(c.level)}</td><td style="max-width:280px">${esc(c.rules)}</td><td>${srcTag(c)}</td><td class="sub" style="max-width:240px">${esc(c.note)}</td>
+          <td class="r" style="white-space:nowrap"><button class="btn sm" data-edit="${esc(c.id)}">编辑</button> <button class="btn sm" data-del="${esc(c.id)}">删除</button></td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="9" class="empty">暂无活动</td></tr>`;
+      document.getElementById("campaignDirty").style.display = loadLS(LS_CAMPAIGNS) ? "inline-block" : "none";
+    }
+
+    // ════════════════════ 渲染：计价口径切换栏 ════════════════════
+    function renderPriceModeBar() {
+      const m = modeMeta();
+      document.getElementById("priceModeBar").innerHTML =
+        `<b style="color:#9a3412">计价口径：</b>` +
+        Object.entries(PRICE_MODES).map(([k, v]) => `<button class="mode-pill ${state.priceMode === k ? "active" : ""}" data-pm="${k}">${v.label}</button>`).join("") +
+        `<label class="mode-pill ${state.excludeCoin ? "active" : ""}" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer" title="勾选后不计算淘金币抵扣，实付到手价自动加回淘金币"><input type="checkbox" id="chkExcludeCoin" ${state.excludeCoin ? "checked" : ""} style="margin:0;accent-color:#e11d48" />取消淘金币</label>` +
+        `<span class="sub" style="color:#9a3412">${esc(m.note)}</span>`;
+      const r = currentReport();
+      const rp = r && r.redPacketInfo;
+      const banner = document.getElementById("redPacketBanner");
+      if (rp && rp.detected) {
+        banner.style.display = "block";
+        banner.innerHTML = rp.amount > 0
+          ? `本快照页面检测到个人限时无门槛红包 <b>¥${Number(rp.amount).toFixed(2)}</b>（${esc(rp.text)}），已在「活动价（剔除金币/红包）」口径中自动还原，不影响真实调价对比。`
+          : `本快照页面检测到「限时红包」标签但未明示具体金额（${esc(rp.text || "限时红包")}），请注意对比展示价是否受个人红包影响。`;
+      } else {
+        banner.style.display = "none";
+      }
+      document.getElementById("watchChartTitle").textContent = `核心 SKU ${m.short}走势对比`;
+      document.getElementById("priceBandsTitle").textContent = `${m.short}价格带分布`;
+      document.getElementById("thMainPrice").textContent = m.short;
+      // 同步表头排序指示箭头
+      const [sKey, sDir] = state.sort.split(":");
+      document.querySelectorAll("th.sortable").forEach((th) => {
+        const k = th.dataset.sort;
+        const base = k === "curPrice" ? m.short : th.dataset.baseLabel || th.textContent.replace(/[ ↑↓]+$/, "");
+        th.dataset.baseLabel = base;
+        th.textContent = k === sKey ? `${base} ${sDir === "asc" ? "↑" : "↓"}` : base;
+      });
+    }
+
+    // ════════════════════ 渲染：核心 SKU ════════════════════
+    function renderWatch() {
+      const r = currentReport();
+      const box = document.getElementById("watchCards");
+      document.getElementById("watchDirty").style.display = loadLS(LS_WATCH) ? "inline-block" : "none";
+      if (!r) { box.innerHTML = ""; return; }
+      if (!state.watch.length) {
+        box.innerHTML = `<div class="empty" style="grid-column:1/-1">尚未设置核心 SKU，点击下方商品表格的 ★ 加入</div>`;
+        document.getElementById("watchChart").innerHTML = "";
+        document.getElementById("watchLegend").innerHTML = "";
+        return;
+      }
+      const itemMap = new Map((r.items || []).map((it) => [String(it.itemId), it]));
+      box.innerHTML = state.watch.map((w, i) => {
+        const id = String(w.itemId);
+        const it = itemMap.get(id);
+        const meta = latestMeta.get(id) || {};
+        const color = PALETTE[i % PALETTE.length];
+        if (!it) {
+          return `<div class="watch-card" data-open="${esc(id)}" style="border-left:4px solid ${color}">
+            <div class="row"><b>${esc(meta.title || id)}</b></div>
+            <div class="warn">本次快照页面未出现该商品（可能下架或移出分类），需人工核实</div>
+            <div class="sub num">${esc(id)} ${w.note ? "· " + esc(w.note) : ""}</div></div>`;
+        }
+        const curVal = priceOf(it);
+        const a = analyze(id, r.ts, curVal);
+        const disc = discountInfoOf(it, a.sAllAct ? a.sAllAct.max : null);
+        const m = modeMeta();
+        return `<div class="watch-card" data-open="${esc(id)}" style="border-left:4px solid ${color}">
+          <div class="row" style="flex-wrap:nowrap;align-items:flex-start">
+            ${it.imageUrl ? `<img class="thumb" src="${esc(it.imageUrl)}" referrerpolicy="no-referrer" loading="lazy" />` : ""}
+            <div style="min-width:0;flex:1">
+              <div style="font-size:12px;line-height:17px;max-height:34px;overflow:hidden">${esc(it.title)}</div>
+              <div class="row" style="justify-content:space-between;margin-top:2px">
+                <span class="sub num">${esc(id)} ${w.note ? "· " + esc(w.note) : ""}</span>
+                <button class="btn sm" data-set-origin="${esc(id)}" title="录入详情页划线专柜原价，精准计算吊牌几折">${w.originPrice ? `原价¥${w.originPrice}` : "设原价"}</button>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="justify-content:space-between">
+            <div><span class="price num">${isNum(curVal) ? money(curVal) : "未展示"}</span> <span class="sub">${esc(m.short)}</span> <span class="tag green num">${esc(disc.foldText)}</span></div>
+            ${sparkline(id, r.ts)}
+          </div>
+          <div class="mini-grid num">
+            <span>较上次 <b>${diffHtml(a.curDiff, "新增/无")}</b></span>
+            <span>折扣 <b>${esc(disc.discountType)}</b></span>
+            <span>近7天低/高 <b>${a.s7 ? `${money(a.s7.min)}/${money(a.s7.max)}` : "-"}</b></span>
+            <span>近30天均价 <b>${a.s30 ? money(a.s30.avg) : "-"}</b></span>
+          </div>
+          <div>${a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`).join("")}${it.platformPromo ? `<span class="tag rose">${esc(it.platformPromo)}</span>` : ""}${it.firstOrderPromo ? `<span class="tag amber">${esc(it.firstOrderPromo)}</span>` : ""}<span class="tag gray">已登记 ${a.count} 次 / ${a.days} 天</span></div>
+        </div>`;
+      }).join("");
+
+      // 走势对比图
+      const ranges = [[7, "近7天"], [30, "近30天"], [90, "近90天"], [null, "全部"]];
+      document.getElementById("watchRangePills").innerHTML = ranges.map(([v, l]) => `<button class="pill ${state.watchRange === v ? "active" : ""}" data-wr="${v}">${l}</button>`).join("");
+      const series = state.watch.map((w, i) => ({
+        name: (latestMeta.get(String(w.itemId))?.title || w.itemId).slice(0, 12),
+        color: PALETTE[i % PALETTE.length],
+        points: windowPts(String(w.itemId), r.ts, state.watchRange).map((p) => ({ ts: p.ts, v: priceOf(p) }))
+      }));
+      document.getElementById("watchLegend").innerHTML = series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
+      const xMin = state.watchRange ? r.ts - state.watchRange * DAY : null;
+      const allTs = series.flatMap((s) => s.points.map((p) => p.ts));
+      const realMin = xMin ?? (allTs.length ? Math.min(...allTs) : r.ts);
+      lineChart(document.getElementById("watchChart"), { series, xMin: realMin, xMax: r.ts + DAY * 0.2, bands: campaignBands(realMin, r.ts + DAY), height: 250 });
+    }
+
+    // ════════════════════ 渲染：KPI / 登记记录 ════════════════════
+    function renderKpis(all, filtered) {
+      const m = modeMeta();
+      const vals = filtered.map((x) => x.curPrice).filter(isNum);
+      const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+      const drops = all.filter((x) => isNum(x.curDiff) && x.curDiff < 0).length;
+      const rises = all.filter((x) => isNum(x.curDiff) && x.curDiff > 0).length;
+      const new7 = all.filter((x) => x.a.flags.includes("创近7天新低")).length;
+      const low30 = all.filter((x) => x.a.flags.some((t) => /近30天(新低|低位)/.test(t))).length;
+      const r = currentReport();
+      const camp = r ? campaignsOn(dayKey(r.date)).map((c) => c.name).join("、") : "";
+      const k = (label, value, note, color) => `<div class="card kpi"><div class="label">${label}</div><div class="value num" style="color:${color}">${value}</div><div class="note">${note}</div></div>`;
+      document.getElementById("kpis").innerHTML = [
+        k("监控商品总数", all.length, filtered.length === all.length ? "当前展示全部商品" : `当前筛选 ${filtered.length} 款`, "#0f172a"),
+        k(`${m.short}均价`, avg === null ? "未展示" : `¥${avg.toFixed(2)}`, vals.length ? `区间 ¥${Math.min(...vals).toFixed(2)} ~ ¥${Math.max(...vals).toFixed(2)}` : "当前口径暂无页面实测数据", "#e11d48"),
+        k("较上次变价", `<span class="down">${drops}</span> / <span class="up">${rises}</span>`, `降价 / 涨价（${m.short}）`, "#0f172a"),
+        k("创近7天新低", new7, `按「${m.short}」统计`, "#059669"),
+        k("近30天低位/新低", low30, camp ? `快照所处活动：${esc(camp)}` : "快照所处：日常销售期", "#4f46e5")
+      ].join("");
+    }
+
+    function renderLog() {
+      document.getElementById("logSummary").textContent = `（共 ${reports.length} 次快照，点击行切换查看）`;
+      document.getElementById("logBody").innerHTML = reports.map((r, i) => {
+        const items = r.items || [];
+        const hasEarlier = reports.some((x) => x.ts < r.ts);
+        const dr = items.filter((x) => isNum(x.priceDiff) && x.priceDiff < 0).length;
+        const ri = items.filter((x) => isNum(x.priceDiff) && x.priceDiff > 0).length;
+        const eq = items.filter((x) => isNum(x.priceDiff) && x.priceDiff === 0).length;
+        const nw = hasEarlier ? items.filter((x) => !isNum(x.priceDiff)).length : 0;
+        const vals = items.map((x) => priceOf(x)).filter(isNum);
+        const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+        const camps = campaignsOn(dayKey(r.date)).map((c) => `<span class="tag ${isBigPromo(c) ? "rose" : "indigo"}">${esc(c.name)}</span>`).join("") || `<span class="muted">日常</span>`;
+        const promos = (r.promos || []).map((p) => `<span class="tag gray" title="${esc(p.detail)}">${esc(p.type)}</span>`).join("") || `<span class="muted">-</span>`;
+        return `<tr class="click ${i === state.idx ? "selected" : ""}" data-log="${i}">
+          <td class="num"><b>${esc(r.date)}</b>${i === 0 ? ' <span class="tag rose">最新</span>' : ""}</td>
+          <td class="r num">${items.length}</td><td class="r num down">${dr}</td><td class="r num up">${ri}</td><td class="r num">${eq}</td><td class="r num">${hasEarlier ? nw : '<span class="muted">首次</span>'}</td>
+          <td class="r num">${money(avg)}</td><td>${camps}</td><td>${promos}</td></tr>`;
+      }).join("");
+    }
+
+    // ════════════════════ 渲染：筛选 + 表格 ════════════════════
+    function renderFilters(all) {
+      const cats = ["全部", ...CATEGORY_RULES.map((r) => r.name), CATEGORY_RULES.length ? "其他" : "未分类"];
+      const cnt = {};
+      all.forEach((x) => (cnt[x.category] = (cnt[x.category] || 0) + 1));
+      document.getElementById("categoryPills").innerHTML = cats.map((c) => {
+        const n = c === "全部" ? all.length : cnt[c] || 0;
+        if (!n && c !== "全部") return "";
+        return `<button class="pill ${state.category === c ? "active" : ""}" data-cat="${c}">${c} (${n})</button>`;
+      }).join("");
+      document.getElementById("filterPills").innerHTML = `<span class="sub">活动/价位维度：</span>` + FILTERS.map(([k, l]) => {
+        const saved = state.filter;
+        state.filter = k;
+        const n = applyFilter(all).length;
+        state.filter = saved;
+        return `<button class="pill ${state.filter === k ? "active" : ""}" data-filter="${k}">${l} (${n})</button>`;
+      }).join("");
+    }
+
+    function renderTable(list) {
+      const r = currentReport();
+      const body = document.getElementById("tableBody");
+      document.getElementById("emptyState").style.display = list.length ? "none" : "block";
+      body.innerHTML = list.map((x, i) => {
+        const a = x.a;
+        const tags = [
+          ...a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`),
+          x.platformPromo ? `<span class="tag rose">${esc(x.platformPromo)}</span>` : "",
+          x.firstOrderPromo ? `<span class="tag amber">${esc(x.firstOrderPromo)}</span>` : "",
+          x.isNew ? `<span class="tag indigo">本次新增</span>` : ""
+        ].join("");
+        return `<tr class="click" data-open="${esc(x.itemId)}">
+          <td class="c"><button class="star ${x.watched ? "on" : ""}" data-star="${esc(x.itemId)}" title="加入/移出核心 SKU">★</button></td>
+          <td class="c muted num">${i + 1}</td>
+          <td>${x.imageUrl ? `<img class="thumb" src="${esc(x.imageUrl)}" referrerpolicy="no-referrer" loading="lazy" />` : `<div class="thumb"></div>`}</td>
+          <td class="num"><a href="https://item.taobao.com/item.htm?id=${esc(x.itemId)}" target="_blank" data-stop="1">${esc(x.itemId)}</a></td>
+          <td class="title-cell"><span class="tag gray">${x.category}</span>${esc(x.title)}</td>
+          <td class="r num">${esc(x.salesText || "-")}</td>
+          <td class="r num muted">${money(effectiveDisplayOf(x))}</td>
+          <td class="r num" style="color:${x.firstOrderDiscount > 0 ? 'var(--green);font-weight:600' : 'var(--muted)'}">${x.firstOrderDiscount > 0 ? `-¥${Number(x.firstOrderDiscount).toFixed(2)}` : "-"}</td>
+          <td class="r num" style="color:${state.excludeCoin ? 'var(--muted)' : 'var(--amber)'}" title="${state.excludeCoin && Number(x.coinDiscount || 0) > 0 ? `原淘金币抵扣 -¥${Number(x.coinDiscount).toFixed(2)}（已取消）` : ""}">${state.excludeCoin ? "已取消" : `-¥${Number(x.coinDiscount || 0).toFixed(2)}`}</td>
+          <td class="r num" style="color:var(--rose);font-weight:700;font-size:13px">${isNum(x.curPrice) ? money(x.curPrice) : '<span class="muted">未展示</span>'}</td>
+          <td class="r num muted">${money(x.beforeFirstOrderPrice)}</td>
+          <td class="r num">${diffHtml(x.curDiff, x.isNew ? "新增" : "-")}</td>
+          <td class="r num" style="white-space:nowrap">${x.disc.foldHtml}</td>
+          <td style="font-size:11px;max-width:170px">${esc(x.disc.discountType)}</td>
+          <td class="r num">${diffHtml(a.vs7, "历史不足")}</td>
+          <td class="r num">${diffHtml(a.vs30, "历史不足")}</td>
+          <td class="r num">${a.s7 ? `${money(a.s7.min)} / ${money(a.s7.max)}` : "-"}</td>
+          <td class="r num">${a.s30 ? money(a.s30.avg) : "-"}</td>
+          <td>${sparkline(x.itemId, r.ts)}</td>
+          <td style="max-width:220px">${tags || '<span class="muted">-</span>'}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    function renderStructure(all) {
+      const top = [...all].sort((a, b) => b.salesNum - a.salesNum).slice(0, 10);
+      const maxS = Math.max(1, ...top.map((x) => x.salesNum));
+      document.getElementById("topSales").innerHTML = top.map((x) => `<div class="bar-row"><span title="${esc(x.title)}" style="overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${esc(x.title)}</span><div class="bar" style="width:${(x.salesNum / maxS) * 100}%"></div><span class="num">${esc(x.salesText)}</span></div>`).join("");
+      const buckets = {};
+      all.forEach((x) => { if (isNum(x.curPrice)) { const k = x.curPrice.toFixed(2); buckets[k] = (buckets[k] || 0) + 1; } });
+      const keys = Object.keys(buckets).sort((a, b) => a - b);
+      const maxB = Math.max(1, ...Object.values(buckets));
+      document.getElementById("priceBands").innerHTML = keys.map((k) => `<div class="bar-row" style="grid-template-columns:80px 1fr 50px"><span class="num">¥${k}</span><div class="bar indigo" style="width:${(buckets[k] / maxB) * 100}%"></div><span class="num">${buckets[k]} 款</span></div>`).join("");
+    }
+
+    // ════════════════════ 单款历史详情抽屉 ════════════════════
+    function openDrawer(id) { state.drawerId = String(id); renderDrawer(); document.getElementById("drawer").classList.add("show"); document.getElementById("mask").classList.add("show"); }
+    function closeDrawer() { state.drawerId = null; document.getElementById("drawer").classList.remove("show"); document.getElementById("mask").classList.remove("show"); }
+
+    function renderDrawer() {
+      const id = state.drawerId;
+      if (!id) return;
+      const r = currentReport();
+      const endTs = r.ts;
+      const cur = (r.items || []).find((it) => String(it.itemId) === id);
+      const meta = latestMeta.get(id) || {};
+      const curPoint = priceAt(id, endTs);
+      const curVal = cur ? priceOf(cur) : curPoint ? priceOf(curPoint) : null;
+      const m = modeMeta();
+      const a = analyze(id, endTs, curVal);
+      const days = state.drawerRange;
+      const pts = windowPts(id, endTs, days);
+      const st = statsOf(pts);
+      const allPts = windowPts(id, endTs, null);
+
+      // 大促期最低 vs 日常均价（基于全部已登记历史）
+      const promoPts = allPts.filter((p) => campaignsOn(dayKey(p.date)).some(isBigPromo));
+      const normalPts = allPts.filter((p) => !campaignsOn(dayKey(p.date)).some(isBigPromo));
+      const promoMin = statsOf(promoPts), normalAvg = statsOf(normalPts);
+
+      document.getElementById("drawerHd").innerHTML = `
+        ${meta.imageUrl ? `<img class="thumb lg" src="${esc(meta.imageUrl)}" referrerpolicy="no-referrer" />` : ""}
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:700;line-height:20px">${esc((cur && cur.title) || meta.title || id)}</div>
+          <div class="row sub" style="margin-top:4px">
+            <a class="num" href="https://item.taobao.com/item.htm?id=${esc(id)}" target="_blank">${esc(id)} ↗</a>
+            <span class="tag gray">${detectCategory(meta.title)}</span>
+            <span>查看快照：${esc(r.date)}</span>
+            ${cur ? "" : '<span class="tag amber">该快照未出现此商品</span>'}
+          </div>
+          <div style="margin-top:4px">${a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`).join("")}</div>
+        </div>
+        <div class="row" style="flex-direction:column;align-items:flex-end">
+          <button class="btn sm" id="drawerClose">关闭 ✕</button>
+          <button class="btn sm" data-star="${esc(id)}">${isWatched(id) ? "★ 移出核心 SKU" : "☆ 加入核心 SKU"}</button>
+        </div>`;
+
+      const ranges = [[7, "近7天"], [30, "近30天"], [90, "近90天"], [null, "全部历史"]];
+      const metric = (l, v, n = "") => `<div class="metric"><div class="l">${l}</div><div class="v num">${v}</div><div class="n">${n}</div></div>`;
+      const rangeLabel = days ? `近${days}天` : "全部历史";
+      const insufficient = days && a.span < days ? `<div class="warn">该商品已登记 ${a.days} 天（${a.count} 次快照），不足${days}天，区间统计仅基于已有数据。</div>` : "";
+
+      document.getElementById("drawerBd").innerHTML = `
+        <div class="row" style="justify-content:space-between">
+          <div class="row">${ranges.map(([v, l]) => `<button class="pill ${days === v ? "active" : ""}" data-dr="${v}">${l}</button>`).join("")}</div>
+          <div class="legend"><span><i style="background:#e11d48"></i>${esc(m.short)}</span><span><i style="background:#94a3b8"></i>页面展示价</span><span><i style="background:rgba(225,29,72,.18)"></i>S/A级活动期</span><span><i style="background:rgba(79,70,229,.16)"></i>日常活动期</span></div>
+        </div>
+        ${insufficient}
+        <div class="chart" id="drawerChart"></div>
+        <div class="grid g4">
+          ${metric(`当前${m.short}`, isNum(curVal) ? money(curVal) : "未展示", cur ? `展示价 ${money(cur.displayPrice)} · 淘金币 -¥${Number(cur.coinDiscount || 0).toFixed(2)}${Number(cur.firstOrderDiscount || 0) > 0 ? ` · 首单 -¥${Number(cur.firstOrderDiscount).toFixed(2)}` : ""}${Number(cur.redPacketDiscount || 0) > 0 ? ` · 红包 -¥${Number(cur.redPacketDiscount).toFixed(2)}` : ""}` : "")}
+          ${metric(`${rangeLabel}最低价`, st ? money(st.min) : "-", st ? esc(st.minDate) : "")}
+          ${metric(`${rangeLabel}最高价`, st ? money(st.max) : "-", st ? esc(st.maxDate) : "")}
+          ${metric(`${rangeLabel}均价`, st ? money(st.avg) : "-", st ? `${st.count} 次快照` : "")}
+          ${metric("较上次", diffHtml(a.curDiff, "新增/无"), "")}
+          ${metric("较7天前", diffHtml(a.vs7, "历史不足"), "对比7天前最近一次快照")}
+          ${metric("较30天前", diffHtml(a.vs30, "历史不足"), "对比30天前最近一次快照")}
+          ${metric("大促期最低 vs 日常均价", promoMin && normalAvg ? `${money(promoMin.min)} / ${money(normalAvg.avg)}` : "-", promoMin && normalAvg ? (promoMin.min < normalAvg.avg ? `大促真降价 ¥${(normalAvg.avg - promoMin.min).toFixed(2)}` : `大促未低于日常均价`) : "暂无 S/A 级活动期快照，待积累")}
+        </div>
+        <div>
+          <div class="card-hd" style="margin-bottom:6px"><b>每日登记明细（共 ${allPts.length} 次）</b><span class="sub">时间倒序</span></div>
+          <div class="table-box">
+            <table>
+              <thead><tr><th>快照时间</th><th class="r">展示价</th><th class="r">淘金币</th><th class="r">${esc(m.short)}</th><th class="r">较上次</th><th class="r">销量</th><th>活动标签</th></tr></thead>
+              <tbody>${[...allPts].reverse().map((p) => {
+                const camps = campaignsOn(dayKey(p.date)).map((c) => `<span class="tag ${isBigPromo(c) ? "rose" : "indigo"}">${esc(c.name)}</span>`).join("");
+                return `<tr><td class="num">${esc(p.date)}</td><td class="r num">${money(p.displayPrice)}</td><td class="r num" style="color:var(--amber)">-¥${p.coinDiscount.toFixed(2)}</td>
+                  <td class="r num" style="color:var(--rose);font-weight:700">${money(priceOf(p))}</td><td class="r num">${diffHtml(p.priceDiff, "首次/新增")}</td><td class="r num">${esc(p.salesText || "-")}</td>
+                  <td>${camps}${p.platformPromo ? `<span class="tag rose">${esc(p.platformPromo)}</span>` : ""}${p.firstOrderPromo ? `<span class="tag amber">${esc(p.firstOrderPromo)}</span>` : ""}${!camps && !p.platformPromo && !p.firstOrderPromo ? '<span class="muted">-</span>' : ""}</td></tr>`;
+              }).join("")}</tbody>
+            </table>
+          </div>
+        </div>`;
+
+      const xMin = days ? endTs - days * DAY : allPts.length ? allPts[0].ts : endTs;
+      requestAnimationFrame(() => lineChart(document.getElementById("drawerChart"), {
+        series: [
+          { name: m.short, color: "#e11d48", points: pts.map((p) => ({ ts: p.ts, v: priceOf(p) })) },
+          { name: "页面展示价", color: "#94a3b8", dash: true, points: pts.filter((p) => isNum(p.displayPrice)).map((p) => ({ ts: p.ts, v: p.displayPrice })) }
+        ],
+        xMin, xMax: endTs + DAY * 0.2, bands: campaignBands(xMin, endTs + DAY), height: 280
+      }));
+    }
+
+    // ════════════════════ 汇总渲染 ════════════════════
+    function renderAll() {
+      renderHeader();
+      renderCampaigns();
+      if (!currentReport()) { document.getElementById("emptyState").style.display = "block"; document.getElementById("emptyState").textContent = "data.js 中暂无快照数据"; return; }
+      renderPriceModeBar();
+      const all = enrichedItems();
+      const list = filteredSorted();
+      renderWatch();
+      renderKpis(all, list);
+      renderLog();
+      renderFilters(all);
+      renderTable(list);
+      renderStructure(all);
+      if (state.drawerId) renderDrawer();
+    }
+
+    // ════════════════════ 核心 SKU / 活动 编辑 ════════════════════
+    function toggleWatch(id) {
+      id = String(id);
+      if (isWatched(id)) state.watch = state.watch.filter((w) => String(w.itemId) !== id);
+      else state.watch = [...state.watch, { itemId: id, note: "" }];
+      localStorage.setItem(LS_WATCH, JSON.stringify(state.watch));
+      showToast(isWatched(id) ? "已加入核心 SKU（记得导出 watchlist.json 同步到日报）" : "已移出核心 SKU");
+      renderAll();
+    }
+
+    function saveCampaigns() { localStorage.setItem(LS_CAMPAIGNS, JSON.stringify(state.campaigns)); analysisCache.clear(); renderAll(); }
+
+    function openCampaignModal(id) {
+      state.editingCampaignId = id || null;
+      const c = id ? state.campaigns.find((x) => x.id === id) : { name: "", startDate: todayKey(), endDate: todayKey(), level: "A级活动", source: "官方公告", rules: "", note: "" };
+      document.getElementById("campaignModalTitle").textContent = id ? "编辑活动" : "登记活动";
+      document.getElementById("cfName").value = c.name;
+      document.getElementById("cfStart").value = c.startDate;
+      document.getElementById("cfEnd").value = c.endDate;
+      document.getElementById("cfLevel").value = c.level;
+      document.getElementById("cfSource").value = c.source || "手动登记";
+      document.getElementById("cfRules").value = c.rules || "";
+      document.getElementById("cfNote").value = c.note || "";
+      document.getElementById("campaignModal").classList.add("show");
+    }
+
+    function submitCampaign() {
+      const v = (id) => document.getElementById(id).value.trim();
+      const c = { name: v("cfName"), startDate: v("cfStart"), endDate: v("cfEnd") || v("cfStart"), level: v("cfLevel"), source: v("cfSource"), rules: v("cfRules"), note: v("cfNote") };
+      if (!c.name || !c.startDate) return showToast("请填写活动名称与开始日期");
+      if (c.endDate < c.startDate) return showToast("结束日期不能早于开始日期");
+      if (state.editingCampaignId) {
+        state.campaigns = state.campaigns.map((x) => (x.id === state.editingCampaignId ? { ...x, ...c } : x));
+      } else {
+        state.campaigns = [...state.campaigns, { id: `manual-${c.startDate}-${Date.now().toString(36)}`, ...c }];
+      }
+      document.getElementById("campaignModal").classList.remove("show");
+      saveCampaigns();
+      showToast("活动已保存（记得导出 campaigns.json）");
+    }
+
+    function exportCampaigns() {
+      const ids = new Set(state.campaigns.map((c) => c.id));
+      const deleted = (RAW.campaigns || []).filter((c) => !ids.has(c.id)).map((c) => ({ id: c.id, deleted: true }));
+      download("campaigns.json", JSON.stringify([...state.campaigns, ...deleted], null, 2));
+      showToast("已导出 campaigns.json，请保存到 TB 目录");
+    }
+
+    function exportCsv() {
+      const r = currentReport();
+      const list = filteredSorted();
+      const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
+      const m = modeMeta();
+      const head = ["核心SKU", "商品ID", "类目", "商品名称", "销量", "页面展示价", "淘金币抵扣", "不含金币价", "活动价", `当前口径(${m.short})`, "较上次", "折数(基准)", "折扣类型", "较7天前", "较30天前", "近7天最低", "近7天最高", "近30天均价", "活动属性", "历史提示", "首单/新客", "平台活动", "快照所处活动"];
+      const camps = campaignsOn(dayKey(r.date)).map((c) => c.name).join("、");
+      const rows = list.map((x) => [
+        x.watched ? "是" : "", q("\t" + x.itemId), q(x.category), q(x.title), q(x.salesText), isNum(x.displayPrice) ? x.displayPrice.toFixed(2) : "",
+        Number(x.coinDiscount || 0).toFixed(2), isNum(x.noCoinPrice) ? x.noCoinPrice.toFixed(2) : "", isNum(x.activityPrice) ? x.activityPrice.toFixed(2) : "",
+        isNum(x.curPrice) ? x.curPrice.toFixed(2) : "", isNum(x.curDiff) ? x.curDiff.toFixed(2) : "", q(x.disc.foldText), q(x.disc.discountType),
+        isNum(x.a.vs7) ? x.a.vs7.toFixed(2) : "", isNum(x.a.vs30) ? x.a.vs30.toFixed(2) : "", x.a.s7 ? x.a.s7.min.toFixed(2) : "", x.a.s7 ? x.a.s7.max.toFixed(2) : "",
+        x.a.s30 ? x.a.s30.avg.toFixed(2) : "", q(x.activityTag), q(x.a.flags.join("、")), q(x.firstOrderPromo), q(x.platformPromo), q(camps)
+      ].join(","));
+      download(`shop-prices-${r.date.replace(/[: ]/g, "")}.csv`, "\uFEFF" + head.join(",") + "\n" + rows.join("\n"), "text/csv");
+      showToast("已导出 CSV");
+    }
+
+    // ════════════════════ 事件绑定 ════════════════════
+    document.addEventListener("click", (e) => {
+      const t = e.target;
+      const star = t.closest("[data-star]");
+      if (star) { e.stopPropagation(); toggleWatch(star.dataset.star); return; }
+      const setOrig = t.closest("[data-set-origin]");
+      if (setOrig) {
+        e.stopPropagation();
+        const id = String(setOrig.dataset.setOrigin);
+        const curW = state.watch.find((w) => String(w.itemId) === id);
+        const val = prompt(`输入核心 SKU [${id}] 在天猫详情页的划线专柜原价（元，留空则恢复按历史最高价算折数）：`, curW && curW.originPrice ? String(curW.originPrice) : "");
+        if (val === null) return;
+        const trimmed = val.trim();
+        const num = trimmed === "" ? null : Number(trimmed);
+        if (trimmed !== "" && (!isNum(num) || num <= 0)) return showToast("请输入大于 0 的数字");
+        state.watch = state.watch.map((w) => (String(w.itemId) === id ? { ...w, originPrice: num ? Number(num.toFixed(2)) : null } : w));
+        localStorage.setItem(LS_WATCH, JSON.stringify(state.watch));
+        analysisCache.clear();
+        renderAll();
+        showToast(num ? `已设原价 ¥${num.toFixed(2)}（点击“导出 watchlist.json”可永久同步到日报）` : "已清除手动原价，恢复按历史最高价算折数");
+        return;
+      }
+      if (t.closest("[data-stop]")) { e.stopPropagation(); return; }
+      const wr = t.closest("[data-wr]");
+      if (wr) { state.watchRange = wr.dataset.wr === "null" ? null : Number(wr.dataset.wr); renderWatch(); return; }
+      const dr = t.closest("[data-dr]");
+      if (dr) { state.drawerRange = dr.dataset.dr === "null" ? null : Number(dr.dataset.dr); renderDrawer(); return; }
+      if (t.closest("#drawerClose")) { closeDrawer(); return; }
+      const open = t.closest("[data-open]");
+      if (open) { openDrawer(open.dataset.open); return; }
+      const pm = t.closest("[data-pm]");
+      if (pm) { state.priceMode = pm.dataset.pm; localStorage.setItem(LS_PRICEMODE, state.priceMode); analysisCache.clear(); renderAll(); return; }
+      const chkCoin = t.closest("#chkExcludeCoin");
+      if (chkCoin) { state.excludeCoin = Boolean(chkCoin.checked); localStorage.setItem(LS_EXCLUDE_COIN, state.excludeCoin ? "1" : "0"); analysisCache.clear(); renderAll(); return; }
+      const thSort = t.closest("th[data-sort]");
+      if (thSort) {
+        const k = thSort.dataset.sort;
+        const [curK, curD] = state.sort.split(":");
+        const nextD = curK === k && curD === "asc" ? "desc" : "asc";
+        state.sort = `${k}:${nextD}`;
+        const sel = document.getElementById("sortSelect");
+        if ([...sel.options].some((o) => o.value === state.sort)) sel.value = state.sort;
+        renderAll();
+        return;
+      }
+      const cat = t.closest("[data-cat]");
+      if (cat) { state.category = cat.dataset.cat; renderAll(); return; }
+      const f = t.closest("[data-filter]");
+      if (f) { state.filter = f.dataset.filter; renderAll(); return; }
+      const log = t.closest("[data-log]");
+      if (log) { state.idx = Number(log.dataset.log); analysisCache.clear(); renderAll(); return; }
+      const ed = t.closest("[data-edit]");
+      if (ed) { openCampaignModal(ed.dataset.edit); return; }
+      const del = t.closest("[data-del]");
+      if (del) {
+        const c = state.campaigns.find((x) => x.id === del.dataset.del);
+        if (c && confirm(`确认删除活动「${c.name}」？（仅修改本地看板，导出 campaigns.json 后才会同步到 data.js）`)) {
+          state.campaigns = state.campaigns.filter((x) => x.id !== c.id);
+          saveCampaigns();
+        }
+      }
+    });
+    document.getElementById("mask").addEventListener("click", closeDrawer);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDrawer(); document.getElementById("campaignModal").classList.remove("show"); } });
+    document.getElementById("dateSelect").addEventListener("change", (e) => { state.idx = Number(e.target.value); renderAll(); });
+    document.getElementById("searchInput").addEventListener("input", (e) => { state.search = e.target.value; renderAll(); });
+    document.getElementById("sortSelect").addEventListener("change", (e) => { state.sort = e.target.value; renderAll(); });
+    document.getElementById("btnExportCsv").addEventListener("click", exportCsv);
+    document.getElementById("btnOpenStore").addEventListener("click", () => window.open((currentReport() || {}).sourceUrl || CFG.storeUrl || "https://www.taobao.com/", "_blank"));
+    document.getElementById("btnToggleCalendar").addEventListener("click", () => { state.showCalendar = !state.showCalendar; renderCampaigns(); });
+    document.getElementById("btnAddCampaign").addEventListener("click", () => openCampaignModal(null));
+    document.getElementById("btnExportCampaigns").addEventListener("click", exportCampaigns);
+    document.getElementById("cfCancel").addEventListener("click", () => document.getElementById("campaignModal").classList.remove("show"));
+    document.getElementById("cfSave").addEventListener("click", submitCampaign);
+    document.getElementById("btnExportWatch").addEventListener("click", () => { download("watchlist.json", JSON.stringify(state.watch, null, 2)); showToast("已导出 watchlist.json，请保存到 TB 目录"); });
+    document.getElementById("btnResetWatch").addEventListener("click", () => { localStorage.removeItem(LS_WATCH); state.watch = RAW.watchlist || []; renderAll(); showToast("已恢复 data.js 中的核心 SKU 清单"); });
+    document.getElementById("fileImport").addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          const incoming = Array.isArray(parsed.reports) ? parsed.reports : [parsed];
+          const byDate = new Map(reports.map((r) => [r.date, r]));
+          incoming.forEach((r) => { if (r && r.date) byDate.set(r.date, r); });
+          prepareData([...byDate.values()]);
+          state.idx = 0;
+          renderAll();
+          showToast(`已导入 ${incoming.length} 个快照（仅本次浏览有效）`);
+        } catch { showToast("JSON 解析失败"); }
+      };
+      reader.readAsText(file, "utf-8");
+      e.target.value = "";
+    });
+    let resizeTimer = null;
+    window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { renderWatch(); if (state.drawerId) renderDrawer(); }, 150); });
+
+    // 初始化
+    prepareData(RAW.reports);
+    renderAll();
+  </script>
+</body>
+</html>

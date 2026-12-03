@@ -1,0 +1,9 @@
+{
+  "storeName": "",
+  "storeUrl": "https://shopxxxxxxxx.taobao.com/category.htm",
+  "categoryRules": [
+    { "name": "示例分类A", "keywords": ["关键词1", "关键词2"] },
+    { "name": "示例分类B", "keywords": ["关键词3"] }
+  ],
+  "_comment": "storeUrl 填淘宝/天猫 PC 端店铺的「全部宝贝 / 所有商品」列表页（如 https://xxx.taobao.com/category.htm 或 https://xxx.tmall.com/category.htm）；storeName 留空则自动从页面识别；categoryRules 用于看板按标题关键词分类，可留空数组。"
+}
