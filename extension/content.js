@@ -221,6 +221,20 @@
         if (pm) domPrice = round2(parseFloat(pm[1]));
       }
 
+      // 抓取页面划线原价（只认真实 line-through / s / del 节点，不编造）
+      let domOriginPrice = null;
+      for (const el of card.querySelectorAll("s, del, [class*='orig'], [class*='Orig'], [class*='line'], span, div")) {
+        const isStrikeTag = el.tagName === "S" || el.tagName === "DEL";
+        const cs = isStrikeTag ? null : getComputedStyle(el);
+        if (isStrikeTag || (cs && (cs.textDecorationLine || "").includes("line-through"))) {
+          const op = toNum(el.innerText);
+          if (op !== null && op > 0 && op < 100000 && (domPrice === null || (op >= domPrice && op <= domPrice * 10))) {
+            domOriginPrice = op;
+            break;
+          }
+        }
+      }
+
       // 淘金币抵扣
       let coinDiscount = 0;
       const coinM = cardText.match(/淘金币[^\d¥￥]{0,12}(?:抵扣?|减|省|已抵)?\s*[¥￥]?\s*(\d+(?:\.\d{1,2})?)/);
@@ -266,6 +280,7 @@
         picUrl: img?.src || img?.getAttribute("data-src") || "",
         itemUrl: `https://item.taobao.com/item.htm?id=${itemId}`,
         domPrice,
+        domOriginPrice,
         coinDiscount,
         firstOrderDiscount,
         rankBadge,
@@ -276,6 +291,14 @@
       });
     }
     return cardMap;
+  }
+
+  function sanitizeOriginPrice(candidate, sellPrice) {
+    if (candidate === null || candidate === undefined || !Number.isFinite(Number(candidate))) return null;
+    const op = round2(candidate);
+    if (op <= 0 || op >= 100000) return null;
+    if (sellPrice !== null && sellPrice > 0 && (op < sellPrice || op > sellPrice * 10)) return null;
+    return op;
   }
 
   function collectMergedSnapshot() {
@@ -311,7 +334,13 @@
       const firstOrderDiscount = dom?.firstOrderDiscount || 0;
       const activityPrice = displayPrice !== null ? round2(displayPrice + coinDiscount) : null;
       const beforeFirstOrderPrice = activityPrice !== null ? round2(activityPrice + firstOrderDiscount) : null;
-      const rawPrice = api?.rawPrice ?? beforeFirstOrderPrice ?? displayPrice;
+
+      // 安全原价抓取：优先页面真实划线价，其次接口原价；严格过滤异常值，绝不污染最终价与熔断引擎
+      const safeDomOrig = sanitizeOriginPrice(dom?.domOriginPrice, displayPrice);
+      const safeApiOrig = sanitizeOriginPrice(api?.apiOriginPrice, displayPrice);
+      const grabbedOriginPrice = safeDomOrig ?? safeApiOrig ?? null;
+      const originPriceSource = safeDomOrig !== null ? "页面划线价" : safeApiOrig !== null ? "接口原价" : "";
+      const rawPrice = grabbedOriginPrice ?? beforeFirstOrderPrice ?? displayPrice;
 
       // 仅当列表页未直显折后价且有明确折扣活动时，推算折后参考价
       const specificActivities = dom?.specificActivities?.length ? dom.specificActivities : (api?.activitySummary ? [api.activitySummary] : []);
@@ -351,6 +380,8 @@
         promoCalcNote,
         finalPrice: displayPrice,
         rawPrice,
+        grabbedOriginPrice,
+        originPriceSource,
         priceSource,
         rankBadge: dom?.rankBadge || "",
         specificActivities,

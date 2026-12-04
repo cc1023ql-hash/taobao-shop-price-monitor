@@ -115,6 +115,8 @@ export function initDb(dbPath) {
     "before_first_order_price REAL",
     "estimated_promo_price REAL",
     "promo_calc_note TEXT DEFAULT ''",
+    "grabbed_origin_price REAL",
+    "origin_price_source TEXT DEFAULT ''",
     "rank_badge TEXT DEFAULT ''",
     "specific_activities_json TEXT DEFAULT '[]'",
     "activity_window TEXT DEFAULT ''"

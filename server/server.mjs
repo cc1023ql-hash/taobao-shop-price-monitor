@@ -145,10 +145,11 @@ async function handleSync(payload) {
       raw_price, final_price, api_price, dom_price,
       display_price, coin_discount, first_order_discount,
       activity_price, before_first_order_price, estimated_promo_price, promo_calc_note,
+      grabbed_origin_price, origin_price_source,
       rank_badge, specific_activities_json, activity_window,
       price_diff_flag, price_source, sales_count,
       activity_summary, campaign_start, campaign_end
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   const round2 = (n) => Number(Number(n).toFixed(2));
@@ -227,7 +228,13 @@ async function handleSync(payload) {
       const beforeFoP = Number.isFinite(Number(item.beforeFirstOrderPrice)) ? round2(item.beforeFirstOrderPrice) : actP !== null ? round2(actP + foD) : null;
       const estPromoP = Number.isFinite(Number(item.estimatedPromoPrice)) ? round2(item.estimatedPromoPrice) : null;
       const finalP = displayP;
-      const rawP = Number.isFinite(Number(item.rawPrice)) ? round2(item.rawPrice) : beforeFoP ?? finalP;
+      const rawOrigCandidate = Number.isFinite(Number(item.grabbedOriginPrice)) ? round2(item.grabbedOriginPrice) : null;
+      const grabbedOrigP =
+        rawOrigCandidate !== null && rawOrigCandidate > 0 && rawOrigCandidate < 100000 && (finalP === null || (rawOrigCandidate >= finalP && rawOrigCandidate <= finalP * 10))
+          ? rawOrigCandidate
+          : null;
+      const origSource = grabbedOrigP !== null ? String(item.originPriceSource || "页面/接口原价") : "";
+      const rawP = Number.isFinite(Number(item.rawPrice)) ? round2(item.rawPrice) : grabbedOrigP ?? beforeFoP ?? finalP;
       const diffFlag =
         apiP !== null && domP !== null && Math.abs(apiP - domP) > 0.5 && Math.abs(apiP - domP) / Math.max(apiP, domP, 1) > 0.03
           ? 1
@@ -268,6 +275,8 @@ async function handleSync(payload) {
         beforeFoP,
         estPromoP,
         String(item.promoCalcNote || ""),
+        grabbedOrigP,
+        origSource,
         String(item.rankBadge || ""),
         JSON.stringify(mergedActs),
         actWindow,

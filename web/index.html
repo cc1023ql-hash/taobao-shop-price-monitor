@@ -117,6 +117,7 @@
             <th>淘金币</th>
             <th id="thMainPrice" style="color:var(--red);">当前口径价</th>
             <th>排除首单标价</th>
+            <th>划线原价 / 折数</th>
             <th>上次对比</th>
             <th>接口价 / 页面价</th>
             <th>核验来源</th>
@@ -391,6 +392,12 @@
             const actsHtml = acts.length
               ? acts.map((a) => `<span class="tag ${/｜|~/.test(a) ? "tag-indigo" : /首单|新客/.test(a) ? "tag-warn" : "tag-bad"}">${esc(a)}</span>`).join("")
               : '<span style="color:var(--muted)">无活动日常款</span>';
+            const refOrig = it.origin_price || it.grabbed_origin_price || null;
+            const refOrigSrc = it.origin_price ? "手工录入" : (it.origin_price_source || "页面/接口原价");
+            const foldVal = refOrig && curVal && refOrig > curVal ? ((curVal / refOrig) * 10).toFixed(1) : null;
+            const origCellHtml = refOrig
+              ? `<div><s style="color:var(--muted)">${money(refOrig)}</s>${foldVal ? ` <span class="tag tag-ok">${foldVal}折</span>` : ""}</div><div style="font-size:11px;color:var(--muted);">${esc(refOrigSrc)} <a href="javascript:void(0)" onclick="setItemOrigin('${esc(it.item_id)}', ${refOrig})">改</a></div>`
+              : `<button class="btn btn-sm" onclick="setItemOrigin('${esc(it.item_id)}', '')">设原价</button>`;
             return `
               <tr>
                 <td><button class="btn btn-sm" onclick="toggleWatch('${esc(it.item_id)}', ${it.is_watchlist ? 0 : 1})">${it.is_watchlist ? "⭐" : "☆"}</button></td>
@@ -408,6 +415,7 @@
                 <td style="color:${excludeCoin ? 'var(--muted)' : 'var(--amber)'};">${excludeCoin ? "已取消" : it.coin_discount > 0 ? `-¥${it.coin_discount.toFixed(2)}` : "-"}</td>
                 <td style="font-weight:700;color:var(--red);font-size:15px;" title="${esc(it.promo_calc_note || "")}">${money(curVal)}${it.estimated_promo_price && priceMode !== "estimated" ? `<div style="font-size:11px;color:var(--amber);font-weight:500;">推算折后 ≈¥${Number(it.estimated_promo_price).toFixed(2)}</div>` : ""}</td>
                 <td style="color:var(--muted);">${money(it.before_first_order_price)}</td>
+                <td>${origCellHtml}</td>
                 <td>${diffHtml}</td>
                 <td style="font-size:12px;color:var(--muted);">${it.api_price ?? "-"} / ${it.dom_price ?? "-"} ${it.price_diff_flag ? '<span class="tag tag-warn">有差异</span>' : ""}</td>
                 <td><span class="tag ${it.price_source === "API_DOM_VERIFIED" ? "tag-ok" : "tag-warn"}">${esc(it.price_source)}</span></td>
@@ -416,7 +424,7 @@
                 <td><button class="btn btn-sm" onclick="showHistory('${esc(it.item_id)}')">曲线</button></td>
               </tr>`;
           }).join("")
-        : '<tr><td colspan="13" style="text-align:center;padding:30px;color:var(--muted);">暂无匹配商品</td></tr>';
+        : '<tr><td colspan="14" style="text-align:center;padding:30px;color:var(--muted);">暂无匹配商品</td></tr>';
     }
 
     function renderSuspects() {
@@ -441,6 +449,16 @@
 
     async function toggleWatch(itemId, isWatchlist) {
       await fetch("/api/watchlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId, isWatchlist }) });
+      loadDashboard();
+    }
+
+    async function setItemOrigin(itemId, curVal) {
+      const it = (dashData.items || []).find((x) => String(x.item_id) === String(itemId));
+      const val = prompt(`设置商品 [${itemId}] 的参考原价（元）：`, curVal || "");
+      if (val === null) return;
+      const num = val.trim() === "" ? null : Number(val.trim());
+      if (val.trim() !== "" && (!Number.isFinite(num) || num <= 0)) return alert("请输入大于 0 的数字");
+      await fetch("/api/watchlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId, isWatchlist: it?.is_watchlist ? 1 : 0, originPrice: num }) });
       loadDashboard();
     }
 

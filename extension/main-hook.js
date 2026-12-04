@@ -57,7 +57,14 @@
             toNum(cur.priceShow?.price) ??
             toNum(cur.price) ??
             toNum(cur.viewPrice);
-          const rawPrice = toNum(cur.reservePrice) ?? toNum(cur.origPrice) ?? toNum(cur.price) ?? finalPrice;
+          const apiOriginPrice =
+            toNum(cur.reservePrice) ??
+            toNum(cur.origPrice) ??
+            toNum(cur.originalPrice) ??
+            toNum(cur.linePrice) ??
+            toNum(cur.priceShow?.linePrice) ??
+            null;
+          const rawPrice = apiOriginPrice ?? toNum(cur.price) ?? finalPrice;
 
           let sales = 0;
           const salesStr = String(cur.realSales || cur.viewSales || cur.saleCount || cur.sold || "");
@@ -79,6 +86,7 @@
             itemId,
             title: String(title).replace(/<[^>]+>/g, "").trim(),
             apiPrice: finalPrice,
+            apiOriginPrice,
             rawPrice,
             salesCount: sales,
             picUrl: cur.picUrl || cur.pic_path || cur.img || "",
