@@ -509,19 +509,31 @@ async () => {
 
       const firstOrderPromo = Array.from(new Set(firstOrderParts)).join("；");
 
-      const platformParts = [];
-      const platformRegex = /(?:88VIP甄选回购榜(?:第\d+名)?|(?:[^\s]{0,8})?回购榜[·・]?第?\d*名?|好评榜[·・]?第?\d*名?|热销榜[·・]?第?\d*名?|平台加补后|补贴后|官方立减[^ ]{0,10}|跨店满\d+减\d+|品牌新客补贴|百亿补贴|聚划算)/g;
-      const platformMatches = rawText.match(platformRegex);
-      if (platformMatches) {
-        platformParts.push(...Array.from(new Set(platformMatches.map((s) => cleanText(s)))));
-      }
+      // 榜单荣誉单独拆出（不混入商品促销活动）
+      const rankRegex = /(?:88VIP甄选回购榜(?:第\d+名)?|(?:[^\s]{0,8})?(?:回购榜|好评榜|热销榜|畅销榜|人气榜)[·・]?第?\d*名?)/g;
+      const rankMatches = rawText.match(rankRegex);
+      const rankBadge = rankMatches ? Array.from(new Set(rankMatches.map((s) => cleanText(s)))).join("、") : "";
+
+      // 商品卡真实具体活动提取（保留具体力度）
+      const promoRegex = /(?:官方立减\s*(?:\d+(?:\.\d+)?%|[¥￥]?\d+(?:\.\d+)?元?)|官方立减|跨店满\d+减\d+|(?:店铺券|品类券|领券|券后|券)?满\d+元?减\d+元?|(?:满)?\d+件\d+(?:\.\d+)?折|第[二2]件半价|限时秒杀|限时特惠|单件直降\s*[¥￥]?\d+(?:\.\d+)?元?|直降\s*[¥￥]?\d+(?:\.\d+)?元?|平台加补后|补贴后|百亿补贴|聚划算|88VIP\s*9\.?5折|会员专享价|品牌新客补贴)/g;
+      const promoMatches = rawText.match(promoRegex);
+      const platformParts = promoMatches ? Array.from(new Set(promoMatches.map((s) => cleanText(s)))) : [];
       const platformPromo = platformParts.join("、");
+
+      const cardActivities = Array.from(
+        new Set([
+          ...platformParts,
+          ...(firstOrderDiscount > 0 ? [`首单礼金¥${firstOrderDiscount}`] : firstOrderPromo ? firstOrderPromo.split("；").filter(Boolean) : [])
+        ])
+      );
 
       let activityTag = "纯日常无活动";
       if (/官方立减|跨店满/.test(platformPromo)) {
         activityTag = "官方立减/跨店";
-      } else if (/平台加补后|补贴后|百亿补贴|聚划算/.test(platformPromo)) {
+      } else if (/平台加补后|补贴后|百亿补贴|聚划算|限时秒杀|限时特惠/.test(platformPromo)) {
         activityTag = "平台补贴/加补";
+      } else if (/满\d+元?减\d+|\d+件\d+(?:\.\d+)?折|半价|直降|88VIP|会员专享/.test(platformPromo)) {
+        activityTag = "店铺满减/多件折";
       } else if (/品牌新客补贴/.test(platformPromo) || firstOrderDiscount > 0 || firstOrderPromo) {
         activityTag = "品牌新客/首单";
       }
@@ -568,6 +580,8 @@ async () => {
           beforeFirstOrderPrice,
           originPrice: rawOriginPrice,
           activityTag,
+          rankBadge,
+          cardActivities,
           firstOrderPromo,
           platformPromo,
           _qualityScore: qualityScore
@@ -638,8 +652,8 @@ async () => {
   const extractActivityTime = (line) => {
     const s = String(line || "");
     const now = new Date();
-    // 1) 完整起止日期+时刻：12月4日20:00-12月6日23:59 / 12.4 20点至12.6 24点
-    let m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(\d{1,2})(?::(\d{2})|点(\d{2})?分?)\s*[-~至到]\s*(?:(\d{1,2})[月./](\d{1,2})日?\s*)?(\d{1,2})(?::(\d{2})|点(\d{2})?分?)/);
+    // 1) 完整起止日期+时刻：12月4日20:00-12月6日23:59 / 12.4 20点至12.6 24点 / 12.4 20时-12.6 24时
+    let m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)\s*[-~至到]\s*(?:(\d{1,2})[月./](\d{1,2})日?\s*)?(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)/);
     if (m) {
       const sd = resolveYMD(m[1], m[2], now);
       const ed = m[6] && m[7] ? resolveYMD(m[6], m[7], now) : sd;
@@ -648,7 +662,7 @@ async () => {
       if (sd && st && ed && et) return { startTime: `${sd} ${st}`, endTime: `${ed} ${et}`, timeText: m[0], timeConfirmed: true };
     }
     // 2) 单日期+时刻：12月4日20:00开抢 / 12.4 20点开始 / 12月6日23:59结束
-    m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(\d{1,2})(?::(\d{2})|点(\d{2})?分?)(开抢|开启|开始|截至|截止|结束)?/);
+    m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)(开抢|开启|开始|截至|截止|结束)?/);
     if (m) {
       const d = resolveYMD(m[1], m[2], now);
       const t = normClock(m[3], m[4] || m[5], false);
@@ -658,7 +672,7 @@ async () => {
       }
     }
     // 3) 今晚/明晚/今天/明天 + 时刻：明晚8点 / 今晚20:00开抢 / 今日23:59结束
-    m = s.match(/(今晚|今天|今日|明晚|明天|明日)\s*(\d{1,2})(?::(\d{2})|点(\d{2})?分?)(开抢|开启|开始|截至|截止|结束)?/);
+    m = s.match(/(今晚|今天|今日|明晚|明天|明日)\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)(开抢|开启|开始|截至|截止|结束)?/);
     if (m) {
       const target = new Date(now.getTime() + (/明/.test(m[1]) ? 86400000 : 0));
       const t = normClock(m[2], m[3] || m[4], /晚/.test(m[1]));
@@ -668,12 +682,14 @@ async () => {
         return { startTime: isEnd ? "" : dt, endTime: isEnd ? dt : "", timeText: m[0], timeConfirmed: true };
       }
     }
-    // 4) 倒计时：距结束还剩 X天Y小时 / 还剩 Y小时Z分
-    m = s.match(/(?:距结束|距离结束|还剩)\s*(?:(\d+)\s*天)?\s*(?:(\d+)\s*(?:小时|时))?\s*(?:(\d+)\s*分)?/);
-    if (m && (m[1] || m[2] || m[3])) {
-      const ms = (Number(m[1] || 0) * 86400 + Number(m[2] || 0) * 3600 + Number(m[3] || 0) * 60) * 1000;
+    // 4) 倒计时：距开始/距结束还剩 X天Y小时 / 还剩 Y小时Z分
+    m = s.match(/(距开始|距离开始|距开抢|距结束|距离结束|还剩)\s*(?:(\d+)\s*天)?\s*(?:(\d+)\s*(?:小时|时))?\s*(?:(\d+)\s*分)?/);
+    if (m && (m[2] || m[3] || m[4])) {
+      const ms = (Number(m[2] || 0) * 86400 + Number(m[3] || 0) * 3600 + Number(m[4] || 0) * 60) * 1000;
       if (ms > 0) {
-        return { startTime: "", endTime: fmtDateTime(new Date(now.getTime() + ms)), timeText: m[0], timeConfirmed: true };
+        const dt = fmtDateTime(new Date(now.getTime() + ms));
+        const isStart = /开始|开抢/.test(m[1]);
+        return { startTime: isStart ? dt : "", endTime: isStart ? "" : dt, timeText: m[0], timeConfirmed: true };
       }
     }
     // 5) 仅日期范围：12月8日-12月12日（无具体时分，timeConfirmed 记 false）

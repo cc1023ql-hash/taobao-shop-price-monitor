@@ -44,9 +44,9 @@ description: 通用的淘宝 / 天猫 PC 端店铺价格监控自动化（任意
 5. **刷新看板**：第 2 步列表里已有 `<工作目录>/index.html` 标签页就 `navigate_page(type:"reload")` + `select_page(bringToFront:true)`；没有就 `new_page` 打开 `file:///<工作目录>/index.html`。
 6. **中文汇报**（先说结论，严禁编造原价与活动时间）：
    - **核验**：主图有效数/总数（补救数）、价格节点匹配数/总数（过滤榜单卡数）、核心 SKU `rawPriceText` 是否与展示价对齐；
-   - **活动具体时间与商品同步**：列出本次页面实测抓到的活动名称、精确起止时间（`startTime ~ endTime`，未写明须标“待确认”，预估须标“不确定”），以及 `campaignSyncSummary` 中每个活动同步覆盖的商品数与核心款数；
-   - **涨跌概览与明细**：快照时间、对比基准、商品总数、降价/涨价数、近 7 天/30 天新低，以及重点涨跌商品的各口径价格、`foldText`、`discountType`、`activityWindow`；
-   - **核心 SKU（`watchlistSummary`）对比表**；
+   - **活动时间表（标准时钟格式）**：列出当前进行中及即将开始的活动，统一用 `YYYY-MM-DD HH:mm ~ YYYY-MM-DD HH:mm`（未写明具体几点须标「具体时间待确认」，预估须标「不确定」），并注明 `campaignSyncSummary` 中每个活动同步覆盖的商品数与核心款数；
+   - **涨跌概览与具体活动明细**：快照时间、对比基准、商品总数、降价/涨价数、近 7 天/30 天新低，以及重点涨跌商品的各口径价格、`foldText`、`discountType`、`activitySummary`（真实具体活动 + 标准时钟起止时间，不含热销榜/回购榜等非促销标签）；
+   - **核心 SKU（`watchlistSummary`）对比表**：含原价、各口径价格、差价、折数与 `activitySummary`；
    - **产物与提醒**：日报路径、`data.js` 更新状态、通知触发状态（`alert`）与看板刷新状态。
 
 ## 降低触发淘宝盾（风控异常）的建议

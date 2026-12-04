@@ -227,6 +227,7 @@
         <div class="row" id="categoryPills"></div>
       </div>
       <div class="row" style="margin-top:10px;padding-top:10px;border-top:1px solid #f1f5f9" id="filterPills"></div>
+      <div class="row" style="margin-top:8px;padding-top:8px;border-top:1px dashed #f1f5f9" id="activityPills"></div>
     </section>
 
     <section class="card" style="padding:0;overflow:hidden">
@@ -248,6 +249,7 @@
               <th class="r sortable" data-sort="curDiff">较上次</th>
               <th class="r sortable" data-sort="foldNum">折数 / 基准</th>
               <th>折扣类型</th>
+              <th>具体活动 &amp; 开抢时间</th>
               <th class="r sortable" data-sort="vs7">较7天前</th>
               <th class="r sortable" data-sort="vs30">较30天前</th>
               <th class="r">近7天 低/高</th>
@@ -384,6 +386,25 @@
       const disp = effectiveDisplayOf(it);
       return isNum(disp) ? disp : activityPriceOf(it);
     }
+    function specificActsOf(it) {
+      if (Array.isArray(it.specificActivities) && it.specificActivities.length) return it.specificActivities;
+      const out = [];
+      if (it.platformPromo) {
+        for (const p of String(it.platformPromo).split(/[、,，;；]/)) {
+          const s = p.trim();
+          if (s && !/榜/.test(s)) out.push(s);
+        }
+      }
+      if (it.firstOrderPromo) {
+        for (const p of String(it.firstOrderPromo).split(/[；;]/)) {
+          const s = p.trim();
+          if (s) out.push(s);
+        }
+      }
+      if (it.activityWindow) out.push(it.activityWindow);
+      return Array.from(new Set(out));
+    }
+
     function activityTagOf(it) {
       if (it.activityTag) return String(it.activityTag);
       const p = String(it.platformPromo || "");
@@ -462,7 +483,7 @@
 
     const savedMode = localStorage.getItem(LS_PRICEMODE);
     const state = {
-      idx: 0, priceMode: (savedMode && PRICE_MODES[savedMode]) ? savedMode : "display", excludeCoin: localStorage.getItem(LS_EXCLUDE_COIN) === "1", search: "", sort: "salesNum:desc", category: "全部", filter: "all",
+      idx: 0, priceMode: (savedMode && PRICE_MODES[savedMode]) ? savedMode : "display", excludeCoin: localStorage.getItem(LS_EXCLUDE_COIN) === "1", search: "", sort: "salesNum:desc", category: "全部", filter: "all", activityFilter: "全部",
       campaigns: loadLS(LS_CAMPAIGNS) || (RAW.campaigns || []),
       watch: loadLS(LS_WATCH) || (RAW.watchlist || []),
       watchRange: 30, drawerId: null, drawerRange: 30, showCalendar: false, editingCampaignId: null
@@ -472,12 +493,12 @@
     function campaignsOn(day) { return state.campaigns.filter((c) => c.startDate <= day && day <= c.endDate); }
     function campWindow(c) {
       if (!c) return "";
-      const f = (dt) => (dt && dt.length >= 16 ? dt.slice(5, 16) : "");
+      const f = (dt) => (dt && dt.length >= 16 ? dt.slice(0, 16) : "");
       if (f(c.startTime) && f(c.endTime)) return `${f(c.startTime)} ~ ${f(c.endTime)}`;
       if (f(c.startTime)) return `${f(c.startTime)} 起`;
       if (f(c.endTime)) return `至 ${f(c.endTime)}`;
-      if (c.timeText) return c.timeText;
-      return `${c.startDate} ~ ${c.endDate}`;
+      const base = c.startDate === c.endDate ? c.startDate : `${c.startDate} ~ ${c.endDate}`;
+      return c.source === "预估" ? `${base}（预估/不确定）` : `${base}（具体时间待确认）`;
     }
     function isBigPromo(c) { return /S级|A级/.test(c.level || ""); }
     function campaignStatus(c, day) { if (c.endDate < day) return "已结束"; if (c.startDate > day) return "未开始"; return "进行中"; }
@@ -713,7 +734,7 @@
           ...it, itemId: id, firstOrderDiscount: fo, beforeFirstOrderPrice: bfPrice,
           noCoinPrice: noCoinOf(it), activityPrice: activityPriceOf(it),
           curPrice, curDiff: a.curDiff, activityTag: actTag, disc, foldNum: disc.foldNum,
-          salesNum: parseSalesNum(it.salesText), category: detectCategory(it.title),
+          salesNum: parseSalesNum(it.salesText), category: detectCategory(it.title), specificActs: specificActsOf(it),
           a, isNew: hasEarlier && (a.curDiff === null && isNum(curPrice)), watched: isWatched(id)
         };
       });
@@ -745,6 +766,11 @@
       const q = state.search.trim().toLowerCase();
       if (q) list = list.filter((x) => x.itemId.includes(q) || String(x.title).toLowerCase().includes(q));
       if (state.category !== "全部") list = list.filter((x) => x.category === state.category);
+      if (state.activityFilter !== "全部") {
+        list = state.activityFilter === "无活动日常款"
+          ? list.filter((x) => !x.specificActs.length)
+          : list.filter((x) => x.specificActs.includes(state.activityFilter));
+      }
       list = applyFilter(list);
       const [key, dir] = state.sort.split(":");
       const val = (x) => {
@@ -784,7 +810,7 @@
       document.getElementById("campaignCards").innerHTML = `
         <div class="camp-card now">
           <div class="t">当前进行中</div>
-          ${cur.length ? cur.map((c) => `<div class="big">${esc(c.name)} ${srcTag(c)}</div><div class="sub">${c.startDate} ~ ${c.endDate} · ${esc(c.level)}</div><div style="margin-top:4px">${esc(c.rules || "规则待补充")}</div>`).join('<hr style="border:none;border-top:1px dashed #fecdd3;margin:6px 0">') : `<div class="big muted">日常销售期</div><div class="sub">今日无登记活动</div>`}
+          ${cur.length ? cur.map((c) => `<div class="big">${esc(c.name)} ${srcTag(c)}</div><div class="sub">${esc(campWindow(c))} · ${esc(c.level)}</div><div style="margin-top:4px">${esc(c.rules || "规则待补充")}</div>`).join('<hr style="border:none;border-top:1px dashed #fecdd3;margin:6px 0">') : `<div class="big muted">日常销售期</div><div class="sub">今日无登记活动</div>`}
         </div>
         <div class="camp-card next">
           <div class="t">下一场活动预告</div>
@@ -892,7 +918,7 @@
             <span>近7天低/高 <b>${a.s7 ? `${money(a.s7.min)}/${money(a.s7.max)}` : "-"}</b></span>
             <span>近30天均价 <b>${a.s30 ? money(a.s30.avg) : "-"}</b></span>
           </div>
-          <div>${a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`).join("")}${it.platformPromo ? `<span class="tag rose">${esc(it.platformPromo)}</span>` : ""}${it.firstOrderPromo ? `<span class="tag amber">${esc(it.firstOrderPromo)}</span>` : ""}<span class="tag gray">已登记 ${a.count} 次 / ${a.days} 天</span></div>
+          <div>${a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`).join("")}${specificActsOf(it).length ? specificActsOf(it).map((act) => `<span class="tag ${/｜|起|~/.test(act) ? "indigo" : /首单|新客/.test(act) ? "amber" : "rose"}">${esc(act)}</span>`).join("") : '<span class="tag gray">无活动日常款</span>'}<span class="tag gray">已登记 ${a.count} 次 / ${a.days} 天</span></div>
         </div>`;
       }).join("");
 
@@ -969,6 +995,19 @@
         state.filter = saved;
         return `<button class="pill ${state.filter === k ? "active" : ""}" data-filter="${k}">${l} (${n})</button>`;
       }).join("");
+      const actCnt = new Map();
+      let noActCnt = 0;
+      all.forEach((x) => {
+        if (!x.specificActs.length) { noActCnt++; return; }
+        x.specificActs.forEach((a) => actCnt.set(a, (actCnt.get(a) || 0) + 1));
+      });
+      const actEntries = [...actCnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
+      const actBtns = [
+        `<button class="pill ${state.activityFilter === "全部" ? "active" : ""}" data-act="全部">全部 (${all.length})</button>`,
+        ...actEntries.map(([name, n]) => `<button class="pill ${state.activityFilter === name ? "active" : ""}" data-act="${esc(name)}">${esc(name)} (${n})</button>`),
+        noActCnt ? `<button class="pill ${state.activityFilter === "无活动日常款" ? "active" : ""}" data-act="无活动日常款">无活动日常款 (${noActCnt})</button>` : ""
+      ].join("");
+      document.getElementById("activityPills").innerHTML = `<span class="sub">按具体活动筛选：</span>` + actBtns;
     }
 
     function renderTable(list) {
@@ -989,7 +1028,7 @@
           <td class="c muted num">${i + 1}</td>
           <td>${x.imageUrl ? `<img class="thumb" src="${esc(x.imageUrl)}" referrerpolicy="no-referrer" loading="lazy" />` : `<div class="thumb"></div>`}</td>
           <td class="num"><a href="https://item.taobao.com/item.htm?id=${esc(x.itemId)}" target="_blank" data-stop="1">${esc(x.itemId)}</a></td>
-          <td class="title-cell"><span class="tag gray">${x.category}</span>${esc(x.title)}</td>
+          <td class="title-cell"><span class="tag gray">${x.category}</span>${x.rankBadge ? `<span class="tag amber">${esc(x.rankBadge)}</span>` : ""}${esc(x.title)}</td>
           <td class="r num">${esc(x.salesText || "-")}</td>
           <td class="r num muted">${money(effectiveDisplayOf(x))}</td>
           <td class="r num" style="color:${x.firstOrderDiscount > 0 ? 'var(--green);font-weight:600' : 'var(--muted)'}">${x.firstOrderDiscount > 0 ? `-¥${Number(x.firstOrderDiscount).toFixed(2)}` : "-"}</td>
@@ -999,6 +1038,7 @@
           <td class="r num">${diffHtml(x.curDiff, x.isNew ? "新增" : "-")}</td>
           <td class="r num" style="white-space:nowrap">${x.disc.foldHtml}</td>
           <td style="font-size:11px;max-width:170px">${esc(x.disc.discountType)}</td>
+          <td style="min-width:180px;max-width:260px">${x.specificActs.length ? x.specificActs.map((act) => `<span class="tag ${/｜|起|~/.test(act) ? "indigo" : /首单|新客/.test(act) ? "amber" : "rose"}">${esc(act)}</span>`).join("") : '<span class="muted">无活动日常款</span>'}</td>
           <td class="r num">${diffHtml(a.vs7, "历史不足")}</td>
           <td class="r num">${diffHtml(a.vs30, "历史不足")}</td>
           <td class="r num">${a.s7 ? `${money(a.s7.min)} / ${money(a.s7.max)}` : "-"}</td>
@@ -1055,7 +1095,7 @@
             <span>查看快照：${esc(r.date)}</span>
             ${cur ? "" : '<span class="tag amber">该快照未出现此商品</span>'}
           </div>
-          <div style="margin-top:4px">${a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`).join("")}</div>
+          <div style="margin-top:4px">${a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`).join("")}${cur && specificActsOf(cur).length ? specificActsOf(cur).map((act) => `<span class="tag ${/｜|起|~/.test(act) ? "indigo" : /首单|新客/.test(act) ? "amber" : "rose"}">${esc(act)}</span>`).join("") : '<span class="tag gray">无活动日常款</span>'}</div>
         </div>
         <div class="row" style="flex-direction:column;align-items:flex-end">
           <button class="btn sm" id="drawerClose">关闭 ✕</button>
@@ -1179,14 +1219,14 @@
       const list = filteredSorted();
       const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
       const m = modeMeta();
-      const head = ["核心SKU", "商品ID", "类目", "商品名称", "销量", "页面展示价", "淘金币抵扣", "不含金币价", "活动价", `当前口径(${m.short})`, "较上次", "折数(基准)", "折扣类型", "较7天前", "较30天前", "近7天最低", "近7天最高", "近30天均价", "活动属性", "历史提示", "首单/新客", "平台活动", "快照所处活动"];
+      const head = ["核心SKU", "商品ID", "类目", "商品名称", "销量", "页面展示价", "淘金币抵扣", "不含金币价", "活动价", `当前口径(${m.short})`, "较上次", "折数(基准)", "折扣类型", "较7天前", "较30天前", "近7天最低", "近7天最高", "近30天均价", "活动属性", "具体活动与开抢时间", "榜单标签", "历史提示", "首单/新客", "平台活动", "快照所处活动"];
       const camps = campaignsOn(dayKey(r.date)).map((c) => c.name).join("、");
       const rows = list.map((x) => [
         x.watched ? "是" : "", q("\t" + x.itemId), q(x.category), q(x.title), q(x.salesText), isNum(x.displayPrice) ? x.displayPrice.toFixed(2) : "",
         Number(x.coinDiscount || 0).toFixed(2), isNum(x.noCoinPrice) ? x.noCoinPrice.toFixed(2) : "", isNum(x.activityPrice) ? x.activityPrice.toFixed(2) : "",
         isNum(x.curPrice) ? x.curPrice.toFixed(2) : "", isNum(x.curDiff) ? x.curDiff.toFixed(2) : "", q(x.disc.foldText), q(x.disc.discountType),
         isNum(x.a.vs7) ? x.a.vs7.toFixed(2) : "", isNum(x.a.vs30) ? x.a.vs30.toFixed(2) : "", x.a.s7 ? x.a.s7.min.toFixed(2) : "", x.a.s7 ? x.a.s7.max.toFixed(2) : "",
-        x.a.s30 ? x.a.s30.avg.toFixed(2) : "", q(x.activityTag), q(x.a.flags.join("、")), q(x.firstOrderPromo), q(x.platformPromo), q(camps)
+        x.a.s30 ? x.a.s30.avg.toFixed(2) : "", q(x.activityTag), q(x.specificActs.length ? x.specificActs.join("；") : "无活动日常款"), q(x.rankBadge || ""), q(x.a.flags.join("、")), q(x.firstOrderPromo), q(x.platformPromo), q(camps)
       ].join(","));
       download(`shop-prices-${r.date.replace(/[: ]/g, "")}.csv`, "\uFEFF" + head.join(",") + "\n" + rows.join("\n"), "text/csv");
       showToast("已导出 CSV");
@@ -1239,6 +1279,8 @@
       }
       const cat = t.closest("[data-cat]");
       if (cat) { state.category = cat.dataset.cat; renderAll(); return; }
+      const actPill = t.closest("[data-act]");
+      if (actPill) { state.activityFilter = actPill.dataset.act; renderAll(); return; }
       const f = t.closest("[data-filter]");
       if (f) { state.filter = f.dataset.filter; renderAll(); return; }
       const log = t.closest("[data-log]");

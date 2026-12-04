@@ -340,17 +340,17 @@ function parseExplicitDateRange(text, refDay) {
 
 function formatCampaignWindow(c) {
   if (!c) return "";
-  const fmt = (dt) => (dt && dt.length >= 16 ? dt.slice(5, 16) : "");
+  const fmt = (dt) => (dt && dt.length >= 16 ? dt.slice(0, 16) : "");
   const st = fmt(c.startTime);
   const et = fmt(c.endTime);
   if (st && et) return `${st} ~ ${et}`;
   if (st) return `${st} 起`;
   if (et) return `至 ${et}`;
-  if (c.timeText) return c.timeText;
   if (c.startDate && c.endDate) {
-    const base = c.startDate === c.endDate ? c.startDate.slice(5) : `${c.startDate.slice(5)} ~ ${c.endDate.slice(5)}`;
-    return c.source === "预估" ? `${base}（预估/不确定）` : `${base}（具体时分待确认）`;
+    const base = c.startDate === c.endDate ? c.startDate : `${c.startDate} ~ ${c.endDate}`;
+    return c.source === "预估" ? `${base}（预估/不确定）` : `${base}（具体时间待确认）`;
   }
+  if (c.timeText) return c.timeText;
   return "";
 }
 
@@ -395,8 +395,29 @@ function matchItemCampaigns(item, campaigns, curDay) {
       push(c, "即将开始");
     }
   }
-  const activityWindow = matched.length ? matched.map((m) => `${m.name}(${m.window || "时间待确认"})`).join("；") : "";
-  return { linkedCampaigns: matched, activityWindow };
+  const activityWindow = matched.length ? matched.map((m) => `${m.name}（${m.window || "具体时间待确认"}）`).join("；") : "";
+  const rawCardActs = Array.isArray(item.cardActivities)
+    ? item.cardActivities
+    : [
+        ...String(item.platformPromo || "").split(/[、,，;；]/).map((s) => s.trim()).filter((s) => s && !/榜/.test(s)),
+        ...String(item.firstOrderPromo || "").split(/[；;]/).map((s) => s.trim()).filter(Boolean)
+      ];
+  const specificActivities = [];
+  const actSeen = new Set();
+  for (const a of rawCardActs) {
+    if (!a || actSeen.has(a)) continue;
+    actSeen.add(a);
+    specificActivities.push(a);
+  }
+  for (const lc of matched) {
+    const label = lc.window ? `${lc.name}｜${lc.window}` : lc.name;
+    if (!actSeen.has(label)) {
+      actSeen.add(label);
+      specificActivities.push(label);
+    }
+  }
+  const activitySummary = specificActivities.length ? specificActivities.join("；") : "无活动日常款";
+  return { linkedCampaigns: matched, activityWindow, specificActivities, activitySummary };
 }
 
 function campaignMatchKey(name) {
@@ -866,8 +887,11 @@ function serializeDataJs({ reports, campaigns, watchlist }) {
       `activityPrice: ${numOrNull(actPrice)}`,
       `originPrice: ${numOrNull(it.originPrice)}`,
       `activityTag: ${JSON.stringify(inferActivityTag(it))}`,
+      `rankBadge: ${JSON.stringify(it.rankBadge || "")}`,
       `activityWindow: ${JSON.stringify(it.activityWindow || "")}`,
       `linkedCampaigns: ${JSON.stringify(Array.isArray(it.linkedCampaigns) ? it.linkedCampaigns : [])}`,
+      `specificActivities: ${JSON.stringify(Array.isArray(it.specificActivities) ? it.specificActivities : [])}`,
+      `activitySummary: ${JSON.stringify(it.activitySummary || "无活动日常款")}`,
       `firstOrderPromo: ${JSON.stringify(it.firstOrderPromo || "")}`,
       `platformPromo: ${JSON.stringify(it.platformPromo || "")}`,
       `priceDiff: ${it.priceDiff === null || it.priceDiff === undefined ? "null" : Number(it.priceDiff).toFixed(2)}`
@@ -1298,7 +1322,8 @@ async function main() {
       beforeFirstOrderPrice,
       originPrice,
       activityTag,
-      ...matchItemCampaigns({ activityTag, firstOrderPromo, platformPromo: raw.platformPromo }, campaigns, curDay),
+      rankBadge: String(raw.rankBadge || ""),
+      ...matchItemCampaigns({ activityTag, firstOrderPromo, platformPromo: raw.platformPromo, cardActivities: raw.cardActivities }, campaigns, curDay),
       firstOrderPromo: String(firstOrderPromo || ""),
       platformPromo: String(raw.platformPromo || ""),
       priceDiff
@@ -1398,6 +1423,8 @@ async function main() {
       discountType: disc.discountType,
       foldText: disc.foldText,
       activityWindow: x.activityWindow || "",
+      specificActivities: x.specificActivities || [],
+      activitySummary: x.activitySummary || "无活动日常款",
       flags: st?.flags || [],
       ...(x.diffNote ? { diffNote: x.diffNote } : {})
     };
@@ -1426,6 +1453,10 @@ async function main() {
       foldText: disc.foldText,
       range7: st?.s7 ? `${formatMoney(st.s7.min)}~${formatMoney(st.s7.max)}${st.insufficient7 ? "(不足7天)" : ""}` : "-",
       range30: st?.s30 ? `最低${formatMoney(st.s30.min)}/均${formatMoney(st.s30.avg)}${st.insufficient30 ? "(不足30天)" : ""}` : "-",
+      activityWindow: x.activityWindow || "",
+      specificActivities: x.specificActivities || [],
+      activitySummary: x.activitySummary || "无活动日常款",
+      rankBadge: x.rankBadge || "",
       flags: st?.flags || []
     };
   });
