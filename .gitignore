@@ -4,3 +4,4 @@ backup/
 *.bak*
 output.txt
 *.log
+monitor_state.json

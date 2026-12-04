@@ -33,27 +33,32 @@ async () => {
     const bodyText = (document.body && document.body.innerText) ? document.body.innerText.slice(0, 2000) : "";
 
     if (/login\.(taobao|tmall)\.com/i.test(href) || /会员登录|扫码登录|密码登录/.test(title)) {
-      return { blocked: true, reason: `页面已重定向至登录页（${href}）` };
+      return { blocked: true, blockType: "LOGIN_REQUIRED", reason: `页面已重定向至登录页（${href}）` };
     }
-    if (/(punish|sec\.taobao\.com|baxia|captcha|verify)/i.test(href)) {
-      return { blocked: true, reason: `触发安全验证/风控拦截（${href}）` };
+    if (/(punish|sec\.taobao\.com|baxia|captcha|verify|x5sec)/i.test(href)) {
+      return { blocked: true, blockType: "SHIELD_CHALLENGE", reason: `触发淘宝安全盾/风控验证（${href}）` };
     }
     const captchaEl = document.querySelector(
-      "#nc_1_n1z, .nc_wrapper, .baxia-dialog, iframe[src*='punish'], iframe[src*='captcha'], [id*='baxia-dialog']"
+      "#nc_1_n1z, .nc_wrapper, .baxia-dialog, .sufei-dialog, iframe[src*='punish'], iframe[src*='captcha'], iframe[src*='x5sec'], [id*='baxia-dialog']"
     );
     if (captchaEl) {
-      return { blocked: true, reason: "页面出现滑块或人机验证弹窗" };
+      return { blocked: true, blockType: "SHIELD_CHALLENGE", reason: "页面出现滑块或人机安全验证弹窗（淘宝盾）" };
     }
-    if (/请先登录|滑动验证|安全验证|亲，访问受限/.test(bodyText) && !document.querySelector("a[href*='item.htm']")) {
-      return { blocked: true, reason: "页面提示访问受限或需要登录" };
+    const hasItems = Boolean(document.querySelector("a[href*='item.htm']"));
+    if (!hasItems && /系统繁忙|挤爆了|被挤爆|访问过于频繁|请稍后再试|操作过于频繁/.test(bodyText)) {
+      return { blocked: true, blockType: "RATE_LIMITED", reason: "触发淘宝限流或系统繁忙提示，已立刻停止避免加重风控" };
     }
-    return { blocked: false, reason: "" };
+    if (!hasItems && /请先登录|滑动验证|安全验证|亲，访问受限|无法访问/.test(bodyText)) {
+      return { blocked: true, blockType: /登录/.test(bodyText) ? "LOGIN_REQUIRED" : "SHIELD_CHALLENGE", reason: "页面提示访问受限、需要登录或安全验证" };
+    }
+    return { blocked: false, blockType: "", reason: "" };
   };
 
   const initialBlock = detectBlock();
   if (initialBlock.blocked) {
     return {
       status: "BLOCKED",
+      blockType: initialBlock.blockType || "SHIELD_CHALLENGE",
       reason: initialBlock.reason,
       capturedAt: new Date().toISOString(),
       url: location.href,
@@ -71,30 +76,32 @@ async () => {
   await sleep(1200);
 
   // 2. 分段向下滚动，触发懒加载主图与全部商品卡片
+  const jitter = (base, spread = 180) => base + Math.floor(Math.random() * spread);
   const scrollPass = async (stepPx, maxSteps, waitMs) => {
     let lastY = -1;
     for (let i = 0; i < maxSteps; i++) {
-      window.scrollBy(0, stepPx);
-      await sleep(waitMs);
+      window.scrollBy(0, stepPx + Math.floor(Math.random() * 80));
+      await sleep(jitter(waitMs, 200));
+      if (i % 5 === 4 && detectBlock().blocked) break;
       const currentY = window.scrollY;
       const reachedBottom = currentY + window.innerHeight >= document.documentElement.scrollHeight - 40;
       if (reachedBottom || currentY === lastY) break;
       lastY = currentY;
     }
   };
-  await scrollPass(680, 30, 340);
-  await sleep(1000);
+  await scrollPass(640, 28, 460);
+  await sleep(jitter(1100, 300));
   const countUniqueIds = () =>
     new Set(
       Array.from(document.querySelectorAll("a[href*='item.htm']"))
         .map((a) => ((a.href || a.getAttribute("href") || "").match(/[?&]id=(\d{8,16})/) || [])[1])
         .filter(Boolean)
     ).size;
-  if (countUniqueIds() < 160) {
+  if (countUniqueIds() === 0 && !detectBlock().blocked) {
     window.scrollTo(0, 0);
-    await sleep(500);
-    await scrollPass(650, 36, 400);
-    await sleep(1200);
+    await sleep(jitter(700, 200));
+    await scrollPass(620, 30, 520);
+    await sleep(jitter(1200, 300));
   }
   window.scrollTo(0, 0);
   await sleep(400);
@@ -103,6 +110,7 @@ async () => {
   if (afterScrollBlock.blocked) {
     return {
       status: "BLOCKED",
+      blockType: afterScrollBlock.blockType || "SHIELD_CHALLENGE",
       reason: afterScrollBlock.reason,
       capturedAt: new Date().toISOString(),
       url: location.href,
@@ -609,7 +617,73 @@ async () => {
     };
   });
 
-  // 6. 汇总页面检测到的活动信号
+  // 6. 汇总页面检测到的活动信号（含精确起止时间提取，绝不编造页面未写明的时间）
+  const pad2 = (n) => String(n).padStart(2, "0");
+  const fmtDate = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const fmtDateTime = (d) => `${fmtDate(d)} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const resolveYMD = (mo, da, ref) => {
+    const m = Number(mo), d = Number(da);
+    if (m < 1 || m > 12 || d < 1 || d > 31) return "";
+    const y = (ref.getMonth() + 1 >= 11 && m <= 2) ? ref.getFullYear() + 1 : ref.getFullYear();
+    return `${y}-${pad2(m)}-${pad2(d)}`;
+  };
+  const normClock = (hh, mm, isEvening) => {
+    let h = Number(hh);
+    const m = Number(mm || 0);
+    if (isEvening && h >= 1 && h <= 11) h += 12;
+    if (h === 24 && m === 0) return "23:59";
+    if (h < 0 || h > 23 || m < 0 || m > 59) return "";
+    return `${pad2(h)}:${pad2(m)}`;
+  };
+  const extractActivityTime = (line) => {
+    const s = String(line || "");
+    const now = new Date();
+    // 1) 完整起止日期+时刻：12月4日20:00-12月6日23:59 / 12.4 20点至12.6 24点
+    let m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(\d{1,2})(?::(\d{2})|点(\d{2})?分?)\s*[-~至到]\s*(?:(\d{1,2})[月./](\d{1,2})日?\s*)?(\d{1,2})(?::(\d{2})|点(\d{2})?分?)/);
+    if (m) {
+      const sd = resolveYMD(m[1], m[2], now);
+      const ed = m[6] && m[7] ? resolveYMD(m[6], m[7], now) : sd;
+      const st = normClock(m[3], m[4] || m[5], false);
+      const et = normClock(m[8], m[9] || m[10], false);
+      if (sd && st && ed && et) return { startTime: `${sd} ${st}`, endTime: `${ed} ${et}`, timeText: m[0], timeConfirmed: true };
+    }
+    // 2) 单日期+时刻：12月4日20:00开抢 / 12.4 20点开始 / 12月6日23:59结束
+    m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(\d{1,2})(?::(\d{2})|点(\d{2})?分?)(开抢|开启|开始|截至|截止|结束)?/);
+    if (m) {
+      const d = resolveYMD(m[1], m[2], now);
+      const t = normClock(m[3], m[4] || m[5], false);
+      if (d && t) {
+        const isEnd = /截至|截止|结束/.test(m[6] || "");
+        return { startTime: isEnd ? "" : `${d} ${t}`, endTime: isEnd ? `${d} ${t}` : "", timeText: m[0], timeConfirmed: true };
+      }
+    }
+    // 3) 今晚/明晚/今天/明天 + 时刻：明晚8点 / 今晚20:00开抢 / 今日23:59结束
+    m = s.match(/(今晚|今天|今日|明晚|明天|明日)\s*(\d{1,2})(?::(\d{2})|点(\d{2})?分?)(开抢|开启|开始|截至|截止|结束)?/);
+    if (m) {
+      const target = new Date(now.getTime() + (/明/.test(m[1]) ? 86400000 : 0));
+      const t = normClock(m[2], m[3] || m[4], /晚/.test(m[1]));
+      if (t) {
+        const isEnd = /截至|截止|结束/.test(m[5] || "");
+        const dt = `${fmtDate(target)} ${t}`;
+        return { startTime: isEnd ? "" : dt, endTime: isEnd ? dt : "", timeText: m[0], timeConfirmed: true };
+      }
+    }
+    // 4) 倒计时：距结束还剩 X天Y小时 / 还剩 Y小时Z分
+    m = s.match(/(?:距结束|距离结束|还剩)\s*(?:(\d+)\s*天)?\s*(?:(\d+)\s*(?:小时|时))?\s*(?:(\d+)\s*分)?/);
+    if (m && (m[1] || m[2] || m[3])) {
+      const ms = (Number(m[1] || 0) * 86400 + Number(m[2] || 0) * 3600 + Number(m[3] || 0) * 60) * 1000;
+      if (ms > 0) {
+        return { startTime: "", endTime: fmtDateTime(new Date(now.getTime() + ms)), timeText: m[0], timeConfirmed: true };
+      }
+    }
+    // 5) 仅日期范围：12月8日-12月12日（无具体时分，timeConfirmed 记 false）
+    m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*[-~至到]\s*(?:(\d{1,2})[月./])?(\d{1,2})日?/);
+    if (m) {
+      return { startTime: "", endTime: "", timeText: m[0], timeConfirmed: false };
+    }
+    return { startTime: "", endTime: "", timeText: "", timeConfirmed: false };
+  };
+
   const detectedActivities = [];
   const seenAct = new Set();
   const pushAct = (act) => {
@@ -633,12 +707,14 @@ async () => {
     else if (/官方立减/.test(line)) { name = "官方立减"; level = "日常活动"; }
     else if (/跨店满\d+减\d+/.test(line)) { name = "跨店满减活动"; level = "A级活动"; }
     if (name) {
+      const tm = extractActivityTime(line);
       pushAct({
         name,
         level,
         status: isUpcoming ? "upcoming" : "ongoing",
         rules: line,
-        rawText: line
+        rawText: line,
+        ...tm
       });
     }
   }

@@ -470,6 +470,15 @@
 
     // ════════════════════ 活动日历工具 ════════════════════
     function campaignsOn(day) { return state.campaigns.filter((c) => c.startDate <= day && day <= c.endDate); }
+    function campWindow(c) {
+      if (!c) return "";
+      const f = (dt) => (dt && dt.length >= 16 ? dt.slice(5, 16) : "");
+      if (f(c.startTime) && f(c.endTime)) return `${f(c.startTime)} ~ ${f(c.endTime)}`;
+      if (f(c.startTime)) return `${f(c.startTime)} 起`;
+      if (f(c.endTime)) return `至 ${f(c.endTime)}`;
+      if (c.timeText) return c.timeText;
+      return `${c.startDate} ~ ${c.endDate}`;
+    }
     function isBigPromo(c) { return /S级|A级/.test(c.level || ""); }
     function campaignStatus(c, day) { if (c.endDate < day) return "已结束"; if (c.startDate > day) return "未开始"; return "进行中"; }
     function campaignBands(xMin, xMax) {
@@ -779,7 +788,7 @@
         </div>
         <div class="camp-card next">
           <div class="t">下一场活动预告</div>
-          ${next ? `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="big">${esc(next.name)} ${srcTag(next)}</div><div class="sub">${next.startDate} ~ ${next.endDate} · ${esc(next.level)}</div><div style="margin-top:4px">${esc(next.rules || "规则待公布")}</div></div><div style="text-align:right"><div class="countdown num">${dayDiff(day, next.startDate)}</div><div class="sub">天后开始</div></div></div>
+          ${next ? `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="big">${esc(next.name)} ${srcTag(next)}</div><div class="sub">${esc(campWindow(next))} · ${esc(next.level)}</div><div style="margin-top:4px">${esc(next.rules || "规则待公布")}</div></div><div style="text-align:right"><div class="countdown num">${dayDiff(day, next.startDate)}</div><div class="sub">天后开始</div></div></div>
             ${upcoming[1] ? `<div class="sub" style="margin-top:6px">再下一场：${esc(upcoming[1].name)}（${upcoming[1].startDate}）</div>` : ""}` : `<div class="big muted">暂无登记</div><div class="sub">点击右上角“登记活动”添加</div>`}
         </div>
         <div class="camp-card past">
@@ -794,7 +803,7 @@
         const stTag = st === "进行中" ? "rose" : st === "未开始" ? "indigo" : "gray";
         return `<tr>
           <td><span class="tag ${stTag}">${st}</span></td>
-          <td><b>${esc(c.name)}</b></td><td class="num">${c.startDate}</td><td class="num">${c.endDate}</td>
+          <td><b>${esc(c.name)}</b></td><td class="num">${esc(c.startTime || c.startDate)}</td><td class="num">${esc(c.endTime || c.endDate)}</td>
           <td>${esc(c.level)}</td><td style="max-width:280px">${esc(c.rules)}</td><td>${srcTag(c)}</td><td class="sub" style="max-width:240px">${esc(c.note)}</td>
           <td class="r" style="white-space:nowrap"><button class="btn sm" data-edit="${esc(c.id)}">编辑</button> <button class="btn sm" data-del="${esc(c.id)}">删除</button></td>
         </tr>`;
@@ -970,6 +979,7 @@
         const a = x.a;
         const tags = [
           ...a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`),
+          x.activityWindow ? `<span class="tag indigo" title="同步活动时间：${esc(x.activityWindow)}">${esc(x.activityWindow)}</span>` : "",
           x.platformPromo ? `<span class="tag rose">${esc(x.platformPromo)}</span>` : "",
           x.firstOrderPromo ? `<span class="tag amber">${esc(x.firstOrderPromo)}</span>` : "",
           x.isNew ? `<span class="tag indigo">本次新增</span>` : ""

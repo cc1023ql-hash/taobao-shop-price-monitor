@@ -30,6 +30,7 @@ const CAMPAIGNS_JSON_PATH = path.join(__dirname, "campaigns.json");
 const WATCHLIST_JSON_PATH = path.join(__dirname, "watchlist.json");
 const NOTIFY_CONFIG_PATH = path.join(__dirname, "notify_config.json");
 const MONITOR_CONFIG_PATH = path.join(__dirname, "monitor_config.json");
+const MONITOR_STATE_PATH = path.join(__dirname, "monitor_state.json");
 const MONITOR_CONFIG = (() => {
   try { return JSON.parse(fs.readFileSync(MONITOR_CONFIG_PATH, "utf8").replace(/^\uFEFF/, "")) || {}; } catch { return {}; }
 })();
@@ -103,7 +104,7 @@ const DEFAULT_WATCHLIST = [];
 // ───────────────────────── 参数与通用工具 ─────────────────────────
 
 function parseArgs(argv) {
-  const args = { input: "", date: "", dryRun: false, blocked: false, reason: "", cleanup: false, migrate: false, protectPartial: false, noNotify: false, testNotify: false, noCoin: false };
+  const args = { input: "", date: "", dryRun: false, blocked: false, reason: "", blockType: "", cleanup: false, migrate: false, protectPartial: false, noNotify: false, testNotify: false, noCoin: false, checkCooldown: false, force: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--input" && argv[i + 1]) args.input = argv[++i];
@@ -117,6 +118,9 @@ function parseArgs(argv) {
     else if (a === "--no-notify") args.noNotify = true;
     else if (a === "--test-notify") args.testNotify = true;
     else if (a === "--no-coin" || a === "--exclude-coin") args.noCoin = true;
+    else if (a === "--block-type" && argv[i + 1]) args.blockType = argv[++i];
+    else if (a === "--check-cooldown") args.checkCooldown = true;
+    else if (a === "--force") args.force = true;
   }
   return args;
 }
@@ -173,6 +177,57 @@ function escapeMd(text) {
   return String(text || "").replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim();
 }
 
+function loadMonitorState() {
+  return readJsonSafe(MONITOR_STATE_PATH) || {};
+}
+
+function saveMonitorState(patch, dryRun = false) {
+  if (dryRun) return;
+  const next = { ...loadMonitorState(), ...patch };
+  fs.writeFileSync(MONITOR_STATE_PATH, JSON.stringify(next, null, 2) + "\n", "utf8");
+}
+
+function evaluateCooldown(force = false) {
+  const st = loadMonitorState();
+  const now = Date.now();
+  const minIntervalMin = Number(MONITOR_CONFIG.minIntervalMinutes ?? 30);
+  const blockedCooldownMin = Number(MONITOR_CONFIG.blockedCooldownMinutes ?? 60);
+
+  if (st.lastBlockedAt && blockedCooldownMin > 0) {
+    const elapsedMin = (now - new Date(st.lastBlockedAt).getTime()) / 60000;
+    if (Number.isFinite(elapsedMin) && elapsedMin >= 0 && elapsedMin < blockedCooldownMin) {
+      const waitMinutes = Math.ceil(blockedCooldownMin - elapsedMin);
+      const nextAllowedAt = new Date(new Date(st.lastBlockedAt).getTime() + blockedCooldownMin * 60000).toISOString();
+      if (!force) {
+        return {
+          canRun: false,
+          cooldownType: "SHIELD_COOLDOWN",
+          waitMinutes,
+          nextAllowedAt,
+          reason: `上次触发淘宝盾/异常（${st.lastBlockReason || "访问受限"}）距今不足 ${blockedCooldownMin} 分钟，为避免加重风控，建议等待约 ${waitMinutes} 分钟或本人手动验证后再加 --force 执行。`
+        };
+      }
+    }
+  }
+  if (st.lastSuccessAt && minIntervalMin > 0) {
+    const elapsedMin = (now - new Date(st.lastSuccessAt).getTime()) / 60000;
+    if (Number.isFinite(elapsedMin) && elapsedMin >= 0 && elapsedMin < minIntervalMin) {
+      const waitMinutes = Math.ceil(minIntervalMin - elapsedMin);
+      const nextAllowedAt = new Date(new Date(st.lastSuccessAt).getTime() + minIntervalMin * 60000).toISOString();
+      if (!force) {
+        return {
+          canRun: false,
+          cooldownType: "MIN_INTERVAL",
+          waitMinutes,
+          nextAllowedAt,
+          reason: `距上次成功采集不足 ${minIntervalMin} 分钟（还需约 ${waitMinutes} 分钟），已跳过以降低触发淘宝盾风险；手动补跑可加 --force。`
+        };
+      }
+    }
+  }
+  return { canRun: true, cooldownType: "NONE", waitMinutes: 0, reason: "冷却检测通过，可执行采集" };
+}
+
 function readJsonSafe(filePath) {
   if (!fs.existsSync(filePath)) return null;
   try {
@@ -217,6 +272,10 @@ function normalizeCampaign(c) {
     name: String(c.name || "未命名活动"),
     startDate: dayKey(c.startDate),
     endDate: dayKey(c.endDate || c.startDate),
+    startTime: String(c.startTime || ""),
+    endTime: String(c.endTime || ""),
+    timeText: String(c.timeText || ""),
+    timeConfirmed: Boolean(c.timeConfirmed || (c.startTime && c.endTime)),
     level: String(c.level || "日常活动"),
     rules: String(c.rules || ""),
     note: String(c.note || ""),
@@ -277,6 +336,67 @@ function parseExplicitDateRange(text, refDay) {
     return { startDate: nextDay, endDate: nextDay };
   }
   return null;
+}
+
+function formatCampaignWindow(c) {
+  if (!c) return "";
+  const fmt = (dt) => (dt && dt.length >= 16 ? dt.slice(5, 16) : "");
+  const st = fmt(c.startTime);
+  const et = fmt(c.endTime);
+  if (st && et) return `${st} ~ ${et}`;
+  if (st) return `${st} 起`;
+  if (et) return `至 ${et}`;
+  if (c.timeText) return c.timeText;
+  if (c.startDate && c.endDate) {
+    const base = c.startDate === c.endDate ? c.startDate.slice(5) : `${c.startDate.slice(5)} ~ ${c.endDate.slice(5)}`;
+    return c.source === "预估" ? `${base}（预估/不确定）` : `${base}（具体时分待确认）`;
+  }
+  return "";
+}
+
+function matchItemCampaigns(item, campaigns, curDay) {
+  const active = campaigns.filter((c) => c.startDate <= curDay && curDay <= c.endDate);
+  const upcoming = campaigns
+    .filter((c) => c.startDate > curDay && dayDiff(curDay, c.startDate) <= 3)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const promoText = `${item.activityTag || ""} ${item.platformPromo || ""} ${item.firstOrderPromo || ""}`;
+  const matched = [];
+  const seen = new Set();
+  const push = (c, status) => {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    matched.push({
+      id: c.id,
+      name: c.name,
+      status,
+      startTime: c.startTime || "",
+      endTime: c.endTime || "",
+      timeText: c.timeText || "",
+      window: formatCampaignWindow(c),
+      source: c.source || ""
+    });
+  };
+  for (const c of active) {
+    const key = campaignMatchKey(c.name);
+    if (key === "official-discount") {
+      if (/官方立减/.test(promoText)) push(c, "进行中");
+    } else if (key === "platform-subsidy" || key === "accessory-subsidy") {
+      if (/加补|补贴后|百亿补贴|平台补贴/.test(promoText)) push(c, "进行中");
+    } else if (key === "cross-shop") {
+      if (/跨店满|满\d+减\d+/.test(promoText)) push(c, "进行中");
+    } else {
+      // 全店大促或店铺级通用活动，同步绑定给全店商品
+      push(c, "进行中");
+    }
+  }
+  // 若有 3 天内即将开始的页面实测预告活动，也同步附带预告标签
+  for (const c of upcoming) {
+    if (c.source === "页面实测" || c.source === "页面自动检测") {
+      push(c, "即将开始");
+    }
+  }
+  const activityWindow = matched.length ? matched.map((m) => `${m.name}(${m.window || "时间待确认"})`).join("；") : "";
+  return { linkedCampaigns: matched, activityWindow };
 }
 
 function campaignMatchKey(name) {
@@ -340,6 +460,26 @@ function autoSyncCampaigns(campaigns, captured, day, manualIds) {
         changed = true;
         changes.push(`日期升级为页面实测 ${parsedRange.startDate}~${parsedRange.endDate}`);
       }
+      if (act.startTime && act.startTime !== matched.startTime) {
+        matched.startTime = act.startTime;
+        matched.startDate = dayKey(act.startTime) || matched.startDate;
+        matched.timeConfirmed = true;
+        if (matched.source === "预估") matched.source = "页面实测";
+        changed = true;
+        changes.push(`开始时间登记为 ${act.startTime}`);
+      }
+      if (act.endTime && act.endTime !== matched.endTime) {
+        matched.endTime = act.endTime;
+        matched.endDate = dayKey(act.endTime) || matched.endDate;
+        matched.timeConfirmed = true;
+        if (matched.source === "预估") matched.source = "页面实测";
+        changed = true;
+        changes.push(`结束时间登记为 ${act.endTime}`);
+      }
+      if (act.timeText && act.timeText !== matched.timeText) {
+        matched.timeText = act.timeText;
+        changed = true;
+      }
       if (act.rules && act.rules !== matched.rules && (!matched.rules || /待官方公布|待核实/.test(matched.rules) || matched.source === "页面自动检测")) {
         matched.rules = act.rules;
         if (matched.source === "预估") matched.source = "页面实测";
@@ -355,34 +495,43 @@ function autoSyncCampaigns(campaigns, captured, day, manualIds) {
 
     // 未命中现有活动：新增
     if (act.status === "ongoing") {
-      const startDate = parsedRange ? parsedRange.startDate : day;
-      const endDate = parsedRange && parsedRange.endDate >= day ? parsedRange.endDate : day;
+      const startDate = (act.startTime && dayKey(act.startTime)) || (parsedRange ? parsedRange.startDate : day);
+      const endDate = (act.endTime && dayKey(act.endTime)) || (parsedRange && parsedRange.endDate >= day ? parsedRange.endDate : day);
       const newCamp = normalizeCampaign({
-        id: `auto-${day}-${key}`,
+        id: `auto-${startDate}-${key}`,
         name: act.name,
         startDate,
         endDate,
+        startTime: act.startTime || "",
+        endTime: act.endTime || "",
+        timeText: act.timeText || "",
+        timeConfirmed: Boolean(act.timeConfirmed),
         level: act.level || "日常活动",
         rules: act.rules || "",
         note: `${day} 页面自动检测新增`,
         source: "页面自动检测"
       });
       list.push(newCamp);
-      updates.push({ action: "added", name: newCamp.name, detail: `${newCamp.startDate}~${newCamp.endDate}（进行中）` });
-    } else if (act.status === "upcoming" && parsedRange) {
-      // 预告类仅在文本有明确日期或“明晚/明天”时自动创建，绝不编造日期
+      updates.push({ action: "added", name: newCamp.name, detail: `${formatCampaignWindow(newCamp) || `${newCamp.startDate}~${newCamp.endDate}`}（进行中）` });
+    } else if (act.status === "upcoming" && (parsedRange || act.startTime)) {
+      const startDate = (act.startTime && dayKey(act.startTime)) || parsedRange.startDate;
+      const endDate = (act.endTime && dayKey(act.endTime)) || (parsedRange ? parsedRange.endDate : startDate);
       const newCamp = normalizeCampaign({
-        id: `auto-${parsedRange.startDate}-${key}`,
+        id: `auto-${startDate}-${key}`,
         name: act.name,
-        startDate: parsedRange.startDate,
-        endDate: parsedRange.endDate,
+        startDate,
+        endDate,
+        startTime: act.startTime || "",
+        endTime: act.endTime || "",
+        timeText: act.timeText || "",
+        timeConfirmed: Boolean(act.timeConfirmed),
         level: act.level || "日常活动",
         rules: act.rules || "",
         note: `${day} 页面预告自动检测新增`,
         source: "页面自动检测"
       });
       list.push(newCamp);
-      updates.push({ action: "added", name: newCamp.name, detail: `${newCamp.startDate}~${newCamp.endDate}（预告）` });
+      updates.push({ action: "added", name: newCamp.name, detail: `${formatCampaignWindow(newCamp) || `${newCamp.startDate}~${newCamp.endDate}`}（预告）` });
     }
   }
 
@@ -717,6 +866,8 @@ function serializeDataJs({ reports, campaigns, watchlist }) {
       `activityPrice: ${numOrNull(actPrice)}`,
       `originPrice: ${numOrNull(it.originPrice)}`,
       `activityTag: ${JSON.stringify(inferActivityTag(it))}`,
+      `activityWindow: ${JSON.stringify(it.activityWindow || "")}`,
+      `linkedCampaigns: ${JSON.stringify(Array.isArray(it.linkedCampaigns) ? it.linkedCampaigns : [])}`,
       `firstOrderPromo: ${JSON.stringify(it.firstOrderPromo || "")}`,
       `platformPromo: ${JSON.stringify(it.platformPromo || "")}`,
       `priceDiff: ${it.priceDiff === null || it.priceDiff === undefined ? "null" : Number(it.priceDiff).toFixed(2)}`
@@ -813,7 +964,7 @@ function buildSuccessMarkdown(ctx) {
   L.push(`> **数据来源**：\`${sourceUrl}\`（本地 Chrome 实测）`);
   L.push(`> **对比基准快照**：${baselineDate || "无（首次采集）"}`);
   L.push(`> **累计登记**：${totalDays} 天 / ${totalSnapshots} 次快照（历史统计仅基于已登记的真实快照）`);
-  L.push(`> **当日活动阶段**：${ov.current.length ? ov.current.map((c) => `${c.name}（${c.source}）`).join("、") : "日常（未登记活动）"}`);
+  L.push(`> **当日活动阶段**：${ov.current.length ? ov.current.map((c) => `${c.name}｜${formatCampaignWindow(c)}（${c.source}）`).join("；") : "日常（未登记活动）"}`);
   if (redPacketInfo?.detected) {
     L.push(`> **限时红包提示**：页面检测到个人限时红包（${redPacketInfo.amount > 0 ? `¥${redPacketInfo.amount.toFixed(2)} 无门槛，已在主口径中自动剔除还原` : "页面仅显示限时红包标签未明示金额，请留意展示价波动"}）`);
   }
@@ -964,7 +1115,14 @@ async function main() {
   const mdFilePath = path.join(__dirname, dateLabelToFilename(dateLabel));
 
   // 分支 1：拦截模式
+  if (args.checkCooldown) {
+    const cd = evaluateCooldown(args.force);
+    writeOutput({ ok: true, mode: "COOLDOWN_CHECK", ...cd });
+    return;
+  }
+
   if (args.blocked) {
+    saveMonitorState({ lastBlockedAt: new Date().toISOString(), lastBlockType: args.blockType || "SHIELD_CHALLENGE", lastBlockReason: args.reason || "拦截" }, args.dryRun);
     if (!args.dryRun) fs.writeFileSync(mdFilePath, buildBlockedMarkdown(dateLabel, args.reason), "utf8");
     const out = { ok: true, mode: "BLOCKED", dryRun: args.dryRun, date: dateLabel, markdownPath: mdFilePath, reason: args.reason };
     out.alert = await triggerPriceAlertIfNeeded(out, args);
@@ -1004,6 +1162,7 @@ async function main() {
   const captured = parseInputJson(args.input);
   if (captured.status && captured.status !== "OK") {
     const reason = captured.reason || `采集状态异常：${captured.status}`;
+    saveMonitorState({ lastBlockedAt: new Date().toISOString(), lastBlockType: captured.blockType || captured.status, lastBlockReason: reason }, args.dryRun);
     if (!args.dryRun) fs.writeFileSync(mdFilePath, buildBlockedMarkdown(dateLabel, reason), "utf8");
     const out = { ok: true, mode: captured.status, dryRun: args.dryRun, date: dateLabel, markdownPath: mdFilePath, reason };
     out.alert = await triggerPriceAlertIfNeeded(out, args);
@@ -1139,6 +1298,7 @@ async function main() {
       beforeFirstOrderPrice,
       originPrice,
       activityTag,
+      ...matchItemCampaigns({ activityTag, firstOrderPromo, platformPromo: raw.platformPromo }, campaigns, curDay),
       firstOrderPromo: String(firstOrderPromo || ""),
       platformPromo: String(raw.platformPromo || ""),
       priceDiff
@@ -1211,6 +1371,7 @@ async function main() {
   if (!args.dryRun) {
     fs.writeFileSync(DATA_JS_PATH, serializeDataJs({ reports: nextReports, campaigns, watchlist }), "utf8");
     fs.writeFileSync(mdFilePath, mdContent, "utf8");
+    saveMonitorState({ lastSuccessAt: new Date().toISOString(), lastSuccessDate: dateLabel, lastBlockType: "", lastBlockReason: "" }, false);
     if (args.cleanup && fs.existsSync(args.input)) fs.unlinkSync(args.input);
   }
 
@@ -1236,6 +1397,7 @@ async function main() {
       priceDiff: x.priceDiff,
       discountType: disc.discountType,
       foldText: disc.foldText,
+      activityWindow: x.activityWindow || "",
       flags: st?.flags || [],
       ...(x.diffNote ? { diffNote: x.diffNote } : {})
     };
@@ -1289,7 +1451,20 @@ async function main() {
     redPacketInfo: newReport.redPacketInfo,
     promos: newReport.promos,
     campaignUpdates,
-    currentCampaigns: ov.current.map((c) => ({ name: c.name, startDate: c.startDate, endDate: c.endDate, level: c.level, rules: c.rules, source: c.source })),
+    currentCampaigns: ov.current.map((c) => ({ id: c.id, name: c.name, startDate: c.startDate, endDate: c.endDate, startTime: c.startTime || "", endTime: c.endTime || "", timeText: c.timeText || "", window: formatCampaignWindow(c), level: c.level, rules: c.rules, source: c.source })),
+    campaignSyncSummary: (() => {
+      const watchSet = new Set(watchlist.map((w) => String(w.itemId)));
+      const map = new Map();
+      for (const it of normalizedItems) {
+        for (const lc of it.linkedCampaigns || []) {
+          if (!map.has(lc.id)) map.set(lc.id, { ...lc, itemCount: 0, coreSkuCount: 0 });
+          const rec = map.get(lc.id);
+          rec.itemCount += 1;
+          if (watchSet.has(it.itemId)) rec.coreSkuCount += 1;
+        }
+      }
+      return [...map.values()];
+    })(),
     nextCampaign: ov.next
       ? { name: ov.next.name, startDate: ov.next.startDate, endDate: ov.next.endDate, daysUntil: dayDiff(curDay, ov.next.startDate), level: ov.next.level, rules: ov.next.rules, source: ov.next.source }
       : null,
