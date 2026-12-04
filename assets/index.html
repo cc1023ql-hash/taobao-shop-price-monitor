@@ -147,6 +147,7 @@
         <h2>淘宝/天猫活动日历与预告 <span class="sub" id="todayLabel"></span></h2>
         <div class="row">
           <span id="campaignDirty" class="tag amber" style="display:none">本地有未导出的修改</span>
+          <button class="btn sm" id="btnResetCampaigns" style="display:none">恢复 data.js 活动</button>
           <button class="btn sm" id="btnToggleCalendar">查看/管理全部活动</button>
           <button class="btn sm primary" id="btnAddCampaign">+ 登记活动</button>
           <button class="btn sm" id="btnExportCampaigns">导出 campaigns.json</button>
@@ -283,8 +284,8 @@
     <div class="box">
       <h2 id="campaignModalTitle">登记活动</h2>
       <div class="form-row"><span>活动名称</span><input type="text" id="cfName" placeholder="如：2026 双12" /></div>
-      <div class="form-row"><span>开始日期</span><input type="date" id="cfStart" /></div>
-      <div class="form-row"><span>结束日期</span><input type="date" id="cfEnd" /></div>
+      <div class="form-row"><span>开始日期</span><div class="row"><input type="date" id="cfStart" /><input type="time" id="cfStartClock" title="可选：精确开卖时分（如 20:00）" /></div></div>
+      <div class="form-row"><span>结束日期</span><div class="row"><input type="date" id="cfEnd" /><input type="time" id="cfEndClock" title="可选：精确结束时分（如 23:59）" /></div></div>
       <div class="form-row"><span>活动级别</span><select id="cfLevel"><option>S级大促</option><option>A级活动</option><option>日常活动</option></select></div>
       <div class="form-row"><span>信息来源</span><select id="cfSource"><option>官方公告</option><option>页面实测</option><option>预估</option><option>手动登记</option></select></div>
       <div class="form-row"><span>核心规则</span><textarea id="cfRules" rows="2" placeholder="如：跨店满300减50；官方立减15%"></textarea></div>
@@ -323,6 +324,7 @@
     }
     const dayKey = (l) => String(l || "").slice(0, 10);
     function todayKey() { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+    function nowKey() { const d = new Date(); return `${todayKey()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; }
     function dayDiff(a, b) { return Math.round((parseTs(b) - parseTs(a)) / DAY); }
     function fmtTs(ts, withTime) { const d = new Date(ts); const s = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; return withTime ? `${s} ${pad(d.getHours())}:${pad(d.getMinutes())}` : s; }
     const isNum = (n) => typeof n === "number" && !isNaN(n);
@@ -490,7 +492,17 @@
     };
 
     // ════════════════════ 活动日历工具 ════════════════════
-    function campaignsOn(day) { return state.campaigns.filter((c) => c.startDate <= day && day <= c.endDate); }
+    function campStartDt(c) { return (c && c.startTime && c.startTime.length >= 16) ? c.startTime.slice(0, 16) : (c && c.startDate ? `${c.startDate} 00:00` : ""); }
+    function campEndDt(c) { return (c && c.endTime && c.endTime.length >= 16) ? c.endTime.slice(0, 16) : (c && c.endDate ? `${c.endDate} 23:59` : ""); }
+    function campaignStatus(c, refDtOrDay) {
+      const ref = String(refDtOrDay || "").length >= 16 ? String(refDtOrDay).slice(0, 16) : `${refDtOrDay || todayKey()} 12:00`;
+      const st = campStartDt(c), et = campEndDt(c);
+      if (!st || !et) return "未开始";
+      if (ref < st) return "未开始";
+      if (ref > et) return "已结束";
+      return "进行中";
+    }
+    function campaignsOn(refDtOrDay) { return state.campaigns.filter((c) => campaignStatus(c, refDtOrDay) === "进行中"); }
     function campWindow(c) {
       if (!c) return "";
       const f = (dt) => (dt && dt.length >= 16 ? dt.slice(0, 16) : "");
@@ -501,7 +513,6 @@
       return c.source === "预估" ? `${base}（预估/不确定）` : `${base}（具体时间待确认）`;
     }
     function isBigPromo(c) { return /S级|A级/.test(c.level || ""); }
-    function campaignStatus(c, day) { if (c.endDate < day) return "已结束"; if (c.startDate > day) return "未开始"; return "进行中"; }
     function campaignBands(xMin, xMax) {
       return state.campaigns.map((c) => ({ start: parseTs(c.startDate), end: parseTs(c.endDate) + DAY, label: c.name, big: isBigPromo(c) }))
         .filter((b) => b.end > xMin && b.start < xMax);
@@ -801,31 +812,42 @@
 
     function renderCampaigns() {
       const day = todayKey();
-      document.getElementById("todayLabel").textContent = `今天 ${day}`;
-      const cur = campaignsOn(day);
-      const upcoming = state.campaigns.filter((c) => c.startDate > day).sort((a, b) => a.startDate.localeCompare(b.startDate));
-      const recent = state.campaigns.filter((c) => c.endDate < day).sort((a, b) => b.endDate.localeCompare(a.endDate)).slice(0, 2);
-      const srcTag = (c) => `<span class="tag ${c.source === "预估" ? "amber" : /页面实测|页面自动检测/.test(c.source || "") ? "green" : "indigo"}">${esc(c.source || "-")}</span>`;
+      const nowDt = nowKey();
+      document.getElementById("todayLabel").textContent = `当前 ${nowDt}`;
+      const cur = campaignsOn(nowDt);
+      const upcoming = state.campaigns.filter((c) => campaignStatus(c, nowDt) === "未开始").sort((a, b) => campStartDt(a).localeCompare(campStartDt(b)));
+      const recent = state.campaigns.filter((c) => campaignStatus(c, nowDt) === "已结束").sort((a, b) => campEndDt(b).localeCompare(campEndDt(a))).slice(0, 2);
+      const srcTag = (c) => `<span class="tag ${c.source === "预估" ? "amber" : /页面实测|页面自动检测|官方/.test(c.source || "") ? "green" : "indigo"}">${esc(c.source || "-")}</span>`;
       const next = upcoming[0];
+      const nextCountdownHtml = (() => {
+        if (!next) return "";
+        const dd = dayDiff(day, next.startDate);
+        if (dd === 0 && next.startTime && next.startTime.length >= 16) {
+          const diffMin = Math.max(0, Math.round((parseTs(next.startTime) - Date.now()) / 60000));
+          const hh = Math.floor(diffMin / 60), mm = diffMin % 60;
+          return `<div class="countdown num" style="font-size:20px">${esc(next.startTime.slice(11, 16))}</div><div class="sub">今晚开卖（约${hh}小时${mm}分后）</div>`;
+        }
+        return `<div class="countdown num">${dd}</div><div class="sub">天后开始</div>`;
+      })();
       document.getElementById("campaignCards").innerHTML = `
         <div class="camp-card now">
           <div class="t">当前进行中</div>
-          ${cur.length ? cur.map((c) => `<div class="big">${esc(c.name)} ${srcTag(c)}</div><div class="sub">${esc(campWindow(c))} · ${esc(c.level)}</div><div style="margin-top:4px">${esc(c.rules || "规则待补充")}</div>`).join('<hr style="border:none;border-top:1px dashed #fecdd3;margin:6px 0">') : `<div class="big muted">日常销售期</div><div class="sub">今日无登记活动</div>`}
+          ${cur.length ? cur.map((c) => `<div class="big">${esc(c.name)} ${srcTag(c)}</div><div class="sub">${esc(campWindow(c))} · ${esc(c.level)}</div><div style="margin-top:4px">${esc(c.rules || "规则待补充")}</div>`).join('<hr style="border:none;border-top:1px dashed #fecdd3;margin:6px 0">') : `<div class="big muted">日常销售期</div><div class="sub">当前时刻暂无进行中活动</div>`}
         </div>
         <div class="camp-card next">
           <div class="t">下一场活动预告</div>
-          ${next ? `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="big">${esc(next.name)} ${srcTag(next)}</div><div class="sub">${esc(campWindow(next))} · ${esc(next.level)}</div><div style="margin-top:4px">${esc(next.rules || "规则待公布")}</div></div><div style="text-align:right"><div class="countdown num">${dayDiff(day, next.startDate)}</div><div class="sub">天后开始</div></div></div>
-            ${upcoming[1] ? `<div class="sub" style="margin-top:6px">再下一场：${esc(upcoming[1].name)}（${upcoming[1].startDate}）</div>` : ""}` : `<div class="big muted">暂无登记</div><div class="sub">点击右上角“登记活动”添加</div>`}
+          ${next ? `<div class="row" style="justify-content:space-between;align-items:flex-start"><div><div class="big">${esc(next.name)} ${srcTag(next)}</div><div class="sub">${esc(campWindow(next))} · ${esc(next.level)}</div><div style="margin-top:4px">${esc(next.rules || "规则待公布")}</div></div><div style="text-align:right">${nextCountdownHtml}</div></div>
+            ${upcoming[1] ? `<div class="sub" style="margin-top:6px">再下一场：${esc(upcoming[1].name)}（${esc(campWindow(upcoming[1]))}）</div>` : ""}` : `<div class="big muted">暂无登记</div><div class="sub">点击右上角“登记活动”添加</div>`}
         </div>
         <div class="camp-card past">
           <div class="t">近期已结束（复盘参考）</div>
-          ${recent.length ? recent.map((c) => `<div><b>${esc(c.name)}</b> ${srcTag(c)}<div class="sub">${c.startDate} ~ ${c.endDate} · ${esc(c.level)}</div></div>`).join('<div style="height:6px"></div>') : `<div class="muted">暂无</div>`}
+          ${recent.length ? recent.map((c) => `<div><b>${esc(c.name)}</b> ${srcTag(c)}<div class="sub">${esc(campWindow(c))} · ${esc(c.level)}</div></div>`).join('<div style="height:6px"></div>') : `<div class="muted">暂无</div>`}
         </div>`;
 
       document.getElementById("calendarBox").style.display = state.showCalendar ? "block" : "none";
-      const list = [...state.campaigns].sort((a, b) => a.startDate.localeCompare(b.startDate));
+      const list = [...state.campaigns].sort((a, b) => campStartDt(a).localeCompare(campStartDt(b)));
       document.getElementById("calendarBody").innerHTML = list.map((c) => {
-        const st = campaignStatus(c, day);
+        const st = campaignStatus(c, nowDt);
         const stTag = st === "进行中" ? "rose" : st === "未开始" ? "indigo" : "gray";
         return `<tr>
           <td><span class="tag ${stTag}">${st}</span></td>
@@ -834,7 +856,9 @@
           <td class="r" style="white-space:nowrap"><button class="btn sm" data-edit="${esc(c.id)}">编辑</button> <button class="btn sm" data-del="${esc(c.id)}">删除</button></td>
         </tr>`;
       }).join("") || `<tr><td colspan="9" class="empty">暂无活动</td></tr>`;
-      document.getElementById("campaignDirty").style.display = loadLS(LS_CAMPAIGNS) ? "inline-block" : "none";
+      const hasLsCamp = Boolean(loadLS(LS_CAMPAIGNS));
+      document.getElementById("campaignDirty").style.display = hasLsCamp ? "inline-block" : "none";
+      document.getElementById("btnResetCampaigns").style.display = hasLsCamp ? "inline-block" : "none";
     }
 
     // ════════════════════ 渲染：计价口径切换栏 ════════════════════
@@ -1180,13 +1204,22 @@
 
     function openCampaignModal(id) {
       state.editingCampaignId = id || null;
-      const c = id ? state.campaigns.find((x) => x.id === id) : { name: "", startDate: todayKey(), endDate: todayKey(), level: "A级活动", source: "官方公告", rules: "", note: "" };
+      const c = id ? state.campaigns.find((x) => x.id === id) : { name: "", startDate: todayKey(), endDate: todayKey(), startTime: "", endTime: "", level: "A级活动", source: "官方公告", rules: "", note: "" };
       document.getElementById("campaignModalTitle").textContent = id ? "编辑活动" : "登记活动";
       document.getElementById("cfName").value = c.name;
       document.getElementById("cfStart").value = c.startDate;
       document.getElementById("cfEnd").value = c.endDate;
+      document.getElementById("cfStartClock").value = c.startTime && c.startTime.length >= 16 ? c.startTime.slice(11, 16) : "";
+      document.getElementById("cfEndClock").value = c.endTime && c.endTime.length >= 16 ? c.endTime.slice(11, 16) : "";
       document.getElementById("cfLevel").value = c.level;
-      document.getElementById("cfSource").value = c.source || "手动登记";
+      const srcEl = document.getElementById("cfSource");
+      const srcVal = c.source || "手动登记";
+      if (![...srcEl.options].some((o) => o.value === srcVal)) {
+        const opt = document.createElement("option");
+        opt.value = srcVal; opt.textContent = srcVal;
+        srcEl.appendChild(opt);
+      }
+      srcEl.value = srcVal;
       document.getElementById("cfRules").value = c.rules || "";
       document.getElementById("cfNote").value = c.note || "";
       document.getElementById("campaignModal").classList.add("show");
@@ -1194,9 +1227,13 @@
 
     function submitCampaign() {
       const v = (id) => document.getElementById(id).value.trim();
-      const c = { name: v("cfName"), startDate: v("cfStart"), endDate: v("cfEnd") || v("cfStart"), level: v("cfLevel"), source: v("cfSource"), rules: v("cfRules"), note: v("cfNote") };
+      const startDate = v("cfStart"), endDate = v("cfEnd") || startDate;
+      const sc = v("cfStartClock"), ec = v("cfEndClock");
+      const startTime = sc ? `${startDate} ${sc}` : "";
+      const endTime = ec ? `${endDate} ${ec}` : "";
+      const c = { name: v("cfName"), startDate, endDate, startTime, endTime, timeConfirmed: Boolean(startTime && endTime), level: v("cfLevel"), source: v("cfSource"), rules: v("cfRules"), note: v("cfNote") };
       if (!c.name || !c.startDate) return showToast("请填写活动名称与开始日期");
-      if (c.endDate < c.startDate) return showToast("结束日期不能早于开始日期");
+      if (c.endDate < c.startDate || (startTime && endTime && endTime < startTime)) return showToast("结束时间不能早于开始时间");
       if (state.editingCampaignId) {
         state.campaigns = state.campaigns.map((x) => (x.id === state.editingCampaignId ? { ...x, ...c } : x));
       } else {
@@ -1306,6 +1343,7 @@
     document.getElementById("btnToggleCalendar").addEventListener("click", () => { state.showCalendar = !state.showCalendar; renderCampaigns(); });
     document.getElementById("btnAddCampaign").addEventListener("click", () => openCampaignModal(null));
     document.getElementById("btnExportCampaigns").addEventListener("click", exportCampaigns);
+    document.getElementById("btnResetCampaigns").addEventListener("click", () => { localStorage.removeItem(LS_CAMPAIGNS); state.campaigns = RAW.campaigns || []; analysisCache.clear(); renderAll(); showToast("已恢复 data.js 中的活动日历"); });
     document.getElementById("cfCancel").addEventListener("click", () => document.getElementById("campaignModal").classList.remove("show"));
     document.getElementById("cfSave").addEventListener("click", submitCampaign);
     document.getElementById("btnExportWatch").addEventListener("click", () => { download("watchlist.json", JSON.stringify(state.watch, null, 2)); showToast("已导出 watchlist.json，请保存到 TB 目录"); });
