@@ -128,10 +128,11 @@ const DEFAULT_WATCHLIST = [];
 // ───────────────────────── 参数与通用工具 ─────────────────────────
 
 function parseArgs(argv) {
-  const args = { input: "", date: "", dryRun: false, blocked: false, reason: "", blockType: "", cleanup: false, migrate: false, protectPartial: false, noNotify: false, testNotify: false, noCoin: false, checkCooldown: false, force: false };
+  const args = { input: "", detailVerify: "", date: "", dryRun: false, blocked: false, reason: "", blockType: "", cleanup: false, migrate: false, protectPartial: false, noNotify: false, testNotify: false, noCoin: false, checkCooldown: false, force: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--input" && argv[i + 1]) args.input = argv[++i];
+    else if (a === "--detail-verify" && argv[i + 1]) args.detailVerify = argv[++i];
     else if (a === "--date" && argv[i + 1]) args.date = argv[++i];
     else if (a === "--dry-run") args.dryRun = true;
     else if (a === "--blocked") args.blocked = true;
@@ -951,6 +952,11 @@ function serializeDataJs({ reports, campaigns, watchlist }) {
       `linkedCampaigns: ${JSON.stringify(Array.isArray(it.linkedCampaigns) ? it.linkedCampaigns : [])}`,
       `specificActivities: ${JSON.stringify(Array.isArray(it.specificActivities) ? it.specificActivities : [])}`,
       `activitySummary: ${JSON.stringify(it.activitySummary || "无活动日常款")}`,
+      `needsPromoCalc: ${Boolean(it.needsPromoCalc)}`,
+      `estimatedPromoPrice: ${numOrNull(it.estimatedPromoPrice)}`,
+      `verifiedCheckoutPrice: ${numOrNull(it.verifiedCheckoutPrice)}`,
+      `priceSource: ${JSON.stringify(it.priceSource || "列表实测")}`,
+      `promoCalcNote: ${JSON.stringify(it.promoCalcNote || "")}`,
       `firstOrderPromo: ${JSON.stringify(it.firstOrderPromo || "")}`,
       `platformPromo: ${JSON.stringify(it.platformPromo || "")}`,
       `priceDiff: ${it.priceDiff === null || it.priceDiff === undefined ? "null" : Number(it.priceDiff).toFixed(2)}`
@@ -1306,6 +1312,23 @@ async function main() {
     return;
   }
 
+  const detailVerifyMap = new Map();
+  if (args.detailVerify) {
+    try {
+      const dvRaw = fs.existsSync(args.detailVerify)
+        ? parseInputJson(args.detailVerify)
+        : JSON.parse(args.detailVerify);
+      const dvArr = Array.isArray(dvRaw) ? dvRaw : dvRaw && dvRaw.itemId ? [dvRaw] : Object.values(dvRaw || {});
+      for (const rec of dvArr) {
+        if (rec && rec.itemId && typeof rec.verifiedCheckoutPrice === "number" && rec.verifiedCheckoutPrice > 0) {
+          detailVerifyMap.set(String(rec.itemId), rec);
+        }
+      }
+    } catch {
+      // 忽略无效的 --detail-verify 传参，不影响主流程
+    }
+  }
+
   const normalizedItems = [];
   const rises = [];
   const drops = [];
@@ -1391,6 +1414,20 @@ async function main() {
       originPrice,
       activityTag,
       rankBadge: String(raw.rankBadge || ""),
+      ...(() => {
+        const dv = detailVerifyMap.get(itemId);
+        const verifiedCheckoutPrice = dv ? round2(dv.verifiedCheckoutPrice) : (typeof raw.verifiedCheckoutPrice === "number" ? round2(raw.verifiedCheckoutPrice) : null);
+        const estimatedPromoPrice = typeof raw.estimatedPromoPrice === "number" ? round2(raw.estimatedPromoPrice) : null;
+        const needsPromoCalc = Boolean(raw.needsPromoCalc);
+        const priceSource = verifiedCheckoutPrice !== null
+          ? String(dv?.priceSource || raw.priceSource || "详情/结算实测")
+          : (raw.priceSource || (needsPromoCalc ? "规则推算" : "列表实测"));
+        const promoCalcNote = dv?.verifiedDetailNote
+          ? String(dv.verifiedDetailNote)
+          : String(raw.promoCalcNote || "");
+        const effectivePromoPrice = verifiedCheckoutPrice ?? estimatedPromoPrice ?? activityPrice;
+        return { needsPromoCalc, estimatedPromoPrice, verifiedCheckoutPrice, effectivePromoPrice, priceSource, promoCalcNote };
+      })(),
       ...matchItemCampaigns({ activityTag, firstOrderPromo, platformPromo: raw.platformPromo, cardActivities: raw.cardActivities }, campaigns, dateLabel),
       firstOrderPromo: String(firstOrderPromo || ""),
       platformPromo: String(raw.platformPromo || ""),
@@ -1493,6 +1530,10 @@ async function main() {
       activityWindow: x.activityWindow || "",
       specificActivities: x.specificActivities || [],
       activitySummary: x.activitySummary || "无活动日常款",
+      priceSource: x.priceSource || "列表实测",
+      estimatedPromoPrice: x.estimatedPromoPrice ?? null,
+      verifiedCheckoutPrice: x.verifiedCheckoutPrice ?? null,
+      promoCalcNote: x.promoCalcNote || "",
       flags: st?.flags || [],
       ...(x.diffNote ? { diffNote: x.diffNote } : {})
     };
@@ -1524,6 +1565,10 @@ async function main() {
       activityWindow: x.activityWindow || "",
       specificActivities: x.specificActivities || [],
       activitySummary: x.activitySummary || "无活动日常款",
+      priceSource: x.priceSource || "列表实测",
+      estimatedPromoPrice: x.estimatedPromoPrice ?? null,
+      verifiedCheckoutPrice: x.verifiedCheckoutPrice ?? null,
+      promoCalcNote: x.promoCalcNote || "",
       rankBadge: x.rankBadge || "",
       flags: st?.flags || []
     };
@@ -1547,6 +1592,13 @@ async function main() {
     totalDays: countDays(nextReports),
     totalSnapshots: nextReports.length,
     verification,
+    promoVerifySummary: {
+      fallbackMode: MONITOR_CONFIG.promoFallback?.mode || "hybrid",
+      needsPromoCalcCount: normalizedItems.filter((x) => Boolean(x.needsPromoCalc)).length,
+      estimatedCount: normalizedItems.filter((x) => x.priceSource === "规则推算").length,
+      verifiedCoreCount: normalizedItems.filter((x) => /详情|结算/.test(x.priceSource || "")).length,
+      coreNeedsVerifyIds: captured.verification?.coreNeedsVerifyIds || []
+    },
     redPacketInfo: newReport.redPacketInfo,
     promos: newReport.promos,
     campaignUpdates,

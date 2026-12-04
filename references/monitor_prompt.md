@@ -31,16 +31,18 @@
 1. 读 monitor_config.json 拿 storeUrl，读 watchlist.json 拿全部 itemId。storeUrl 为空或还是示例值就停下来问我。
 2. 先 list_pages 记下已打开的标签页，再 new_page 打开 storeUrl。
 3. 读 collect_shop.min.js 里的 async () => {...} 字符串，把 "__CORE_WATCH_IDS__" 换成 "id1","id2" 这种格式的 itemId 列表（watchlist 为空就不换）。在店铺页 pageId 上调用 evaluate_script（传 function，waitForStableDom: false，不传 sourcePath/filePath）。拿到结果后立刻 close_page 关掉店铺页。
+   - 若 verification.coreNeedsVerifyIds 为空（列表页已正常显示折后价），直接跳到第 4 步，0 额外页面操作。
+3.5. （仅按需触发）若 verification.coreNeedsVerifyIds 非空，仅对其中最多 5 款核心 SKU 逐个核价（每款间隔 3–6 秒）：打开 https://item.taobao.com/item.htm?id=<itemId>，内联执行 verify_detail_price.min.js（优先读详情页优惠明细/预计到手价；若返回 NAVIGATING_CHECKOUT 再在结算预览页读实付款，严禁点击提交订单/付款），读完立刻 close_page；若遇 BLOCKED 立刻停止核价。将核价结果 JSON 传给第 4 步的 --detail-verify。
 4. 入库与活动同步（PowerShell 里不要用 &&）：
    - 正常：node <工作目录>\update_monitor.mjs --input "<采集结果或output.txt路径>" --protect-partial
-     （不想算淘金币抵扣，就在末尾加 --no-coin）
+     （有核心款核价结果时加 --detail-verify "<核价JSON或路径>"；不想算淘金币抵扣加 --no-coin）
    - 返回 BLOCKED，或遇到登录/淘宝盾/限流拦截：node <工作目录>\update_monitor.mjs --blocked --block-type "<blockType>" --reason "具体原因"
 5. 看板：第 2 步里已有 <工作目录>/index.html 标签页就 navigate_page(type:"reload") 再 select_page(bringToFront:true)；没有就 new_page 打开 file:///<工作目录>/index.html。
 6. 只根据第 4 步输出的 JSON 用简体中文汇报。先说结论，不要编造原价或活动时间：
-   - 【核验】：主图有效数/总数（补救数）、价格节点匹配数/总数（过滤的榜单卡数）、核心款 rawPriceText 和展示价是否对齐；
+   - 【核验与折后补救】：主图/价格双检结果，以及 promoVerifySummary（是否触发折后补算/核价、规则推算款数、核心款实测款数）；
    - 【活动时间表（标准时钟格式）】：列出当前进行中及即将开始的活动（严格按具体时刻判定，未到开卖点的如今晚 20:00 归入「即将开始」），统一用 `YYYY-MM-DD HH:mm ~ YYYY-MM-DD HH:mm`（如 `2026-12-04 20:00 ~ 2026-12-14 23:59`；未写明具体几点标「具体时间待确认」，预估标「不确定」），并注明 campaignSyncSummary 中每个活动同步覆盖的商品数和核心款数；
-   - 【价格变动与具体活动明细】：快照时间、对比基准、商品总数、降价/涨价数、近7天/30天新低，以及重点涨跌明细（displayPrice、firstOrderDiscount、coinDiscount、activityPrice、beforeFirstOrderPrice、foldText、discountType、activitySummary，不含热销榜/回购榜等非促销标签）；
-   - 【核心款对比表】（watchlistSummary，含当前绑定的具体活动与标准时钟起止时间）；
+   - 【价格变动与具体活动明细】：快照时间、对比基准、商品总数、降价/涨价数、近7天/30天新低，以及重点涨跌明细（含折后核验/推算价、priceSource 价格来源与 activitySummary，不含热销榜/回购榜等非促销标签）；
+   - 【核心款对比表】（watchlistSummary，含价格来源、折后核验/推算价及具体活动与标准时钟起止时间）；
    - 【产物与通知】：日报路径、data.js 是否更新、通知是否触发（alert）、看板是否刷新。
 ```
 

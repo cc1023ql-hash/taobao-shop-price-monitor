@@ -754,7 +754,7 @@
     const FILTERS = [
       ["all", "全部"], ["watch", "★ 核心 SKU"], ["has_first_order", "有首单礼金"], ["drop", "较上次降价"], ["rise", "较上次涨价"], ["under85", "8.5折及以下"],
       ["low30", "近30天低位/新低"], ["act_platform", "仅平台活动/补贴"], ["act_newuser", "品牌新客/首单"],
-      ["act_none", "无活动日常款"], ["has_coin", "可叠淘金币"], ["added", "本次新增"]
+      ["act_none", "无活动日常款"], ["has_coin", "可叠淘金币"], ["promo_fallback", "折后核验/推算"], ["added", "本次新增"]
     ];
     function applyFilter(list) {
       const f = state.filter;
@@ -765,6 +765,7 @@
       if (f === "act_newuser") return list.filter((x) => x.activityTag === "品牌新客/首单");
       if (f === "act_none") return list.filter((x) => x.activityTag === "纯日常无活动");
       if (f === "has_coin") return list.filter((x) => Number(x.coinDiscount || 0) > 0);
+      if (f === "promo_fallback") return list.filter((x) => Boolean(x.needsPromoCalc) || isNum(x.verifiedCheckoutPrice) || isNum(x.estimatedPromoPrice));
       if (f === "drop") return list.filter((x) => isNum(x.curDiff) && x.curDiff < 0);
       if (f === "rise") return list.filter((x) => isNum(x.curDiff) && x.curDiff > 0);
       if (f === "low30") return list.filter((x) => x.a.flags.some((t) => /近30天(新低|低位)/.test(t)));
@@ -942,7 +943,7 @@
             <span>近7天低/高 <b>${a.s7 ? `${money(a.s7.min)}/${money(a.s7.max)}` : "-"}</b></span>
             <span>近30天均价 <b>${a.s30 ? money(a.s30.avg) : "-"}</b></span>
           </div>
-          <div>${a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`).join("")}${specificActsOf(it).length ? specificActsOf(it).map((act) => `<span class="tag ${/｜|起|~/.test(act) ? "indigo" : /首单|新客/.test(act) ? "amber" : "rose"}">${esc(act)}</span>`).join("") : '<span class="tag gray">无活动日常款</span>'}<span class="tag gray">已登记 ${a.count} 次 / ${a.days} 天</span></div>
+          <div>${a.flags.map((f) => `<span class="tag ${/新低|低位/.test(f) ? "green" : "rose"}">${f}</span>`).join("")}${specificActsOf(it).length ? specificActsOf(it).map((act) => `<span class="tag ${/｜|起|~/.test(act) ? "indigo" : /首单|新客/.test(act) ? "amber" : "rose"}">${esc(act)}</span>`).join("") : '<span class="tag gray">无活动日常款</span>'}${isNum(it.verifiedCheckoutPrice) ? `<span class="tag green" title="${esc(it.promoCalcNote || "")}">${esc(it.priceSource || "详情/结算实测")} ${money(it.verifiedCheckoutPrice)}</span>` : isNum(it.estimatedPromoPrice) ? `<span class="tag amber" title="${esc(it.promoCalcNote || "")}">规则推算 ≈${money(it.estimatedPromoPrice)}</span>` : ""}<span class="tag gray">已登记 ${a.count} 次 / ${a.days} 天</span></div>
         </div>`;
       }).join("");
 
@@ -1057,7 +1058,7 @@
           <td class="r num muted">${money(effectiveDisplayOf(x))}</td>
           <td class="r num" style="color:${x.firstOrderDiscount > 0 ? 'var(--green);font-weight:600' : 'var(--muted)'}">${x.firstOrderDiscount > 0 ? `-¥${Number(x.firstOrderDiscount).toFixed(2)}` : "-"}</td>
           <td class="r num" style="color:${state.excludeCoin ? 'var(--muted)' : 'var(--amber)'}" title="${state.excludeCoin && Number(x.coinDiscount || 0) > 0 ? `原淘金币抵扣 -¥${Number(x.coinDiscount).toFixed(2)}（已取消）` : ""}">${state.excludeCoin ? "已取消" : `-¥${Number(x.coinDiscount || 0).toFixed(2)}`}</td>
-          <td class="r num" style="color:var(--rose);font-weight:700;font-size:13px">${isNum(x.curPrice) ? money(x.curPrice) : '<span class="muted">未展示</span>'}</td>
+          <td class="r num" style="color:var(--rose);font-weight:700;font-size:13px" title="${esc(x.promoCalcNote || "")}">${isNum(x.curPrice) ? money(x.curPrice) : '<span class="muted">未展示</span>'}${isNum(x.verifiedCheckoutPrice) ? `<div class="sub" style="color:var(--green);font-weight:600">实测折后 ${money(x.verifiedCheckoutPrice)}</div>` : isNum(x.estimatedPromoPrice) ? `<div class="sub" style="color:var(--amber)">推算折后 ≈${money(x.estimatedPromoPrice)}</div>` : ""}</td>
           <td class="r num muted">${money(x.beforeFirstOrderPrice)}</td>
           <td class="r num">${diffHtml(x.curDiff, x.isNew ? "新增" : "-")}</td>
           <td class="r num" style="white-space:nowrap">${x.disc.foldHtml}</td>
@@ -1256,14 +1257,14 @@
       const list = filteredSorted();
       const q = (s) => `"${String(s ?? "").replace(/"/g, '""')}"`;
       const m = modeMeta();
-      const head = ["核心SKU", "商品ID", "类目", "商品名称", "销量", "页面展示价", "淘金币抵扣", "不含金币价", "活动价", `当前口径(${m.short})`, "较上次", "折数(基准)", "折扣类型", "较7天前", "较30天前", "近7天最低", "近7天最高", "近30天均价", "活动属性", "具体活动与开抢时间", "榜单标签", "历史提示", "首单/新客", "平台活动", "快照所处活动"];
+      const head = ["核心SKU", "商品ID", "类目", "商品名称", "销量", "页面展示价", "淘金币抵扣", "不含金币价", "活动价", `当前口径(${m.short})`, "较上次", "折数(基准)", "折扣类型", "较7天前", "较30天前", "近7天最低", "近7天最高", "近30天均价", "折后核验/推算价", "价格来源", "折后说明", "活动属性", "具体活动与开抢时间", "榜单标签", "历史提示", "首单/新客", "平台活动", "快照所处活动"];
       const camps = campaignsOn(dayKey(r.date)).map((c) => c.name).join("、");
       const rows = list.map((x) => [
         x.watched ? "是" : "", q("\t" + x.itemId), q(x.category), q(x.title), q(x.salesText), isNum(x.displayPrice) ? x.displayPrice.toFixed(2) : "",
         Number(x.coinDiscount || 0).toFixed(2), isNum(x.noCoinPrice) ? x.noCoinPrice.toFixed(2) : "", isNum(x.activityPrice) ? x.activityPrice.toFixed(2) : "",
         isNum(x.curPrice) ? x.curPrice.toFixed(2) : "", isNum(x.curDiff) ? x.curDiff.toFixed(2) : "", q(x.disc.foldText), q(x.disc.discountType),
         isNum(x.a.vs7) ? x.a.vs7.toFixed(2) : "", isNum(x.a.vs30) ? x.a.vs30.toFixed(2) : "", x.a.s7 ? x.a.s7.min.toFixed(2) : "", x.a.s7 ? x.a.s7.max.toFixed(2) : "",
-        x.a.s30 ? x.a.s30.avg.toFixed(2) : "", q(x.activityTag), q(x.specificActs.length ? x.specificActs.join("；") : "无活动日常款"), q(x.rankBadge || ""), q(x.a.flags.join("、")), q(x.firstOrderPromo), q(x.platformPromo), q(camps)
+        x.a.s30 ? x.a.s30.avg.toFixed(2) : "", isNum(x.verifiedCheckoutPrice) ? x.verifiedCheckoutPrice.toFixed(2) : (isNum(x.estimatedPromoPrice) ? x.estimatedPromoPrice.toFixed(2) : ""), q(x.priceSource || "列表实测"), q(x.promoCalcNote || ""), q(x.activityTag), q(x.specificActs.length ? x.specificActs.join("；") : "无活动日常款"), q(x.rankBadge || ""), q(x.a.flags.join("、")), q(x.firstOrderPromo), q(x.platformPromo), q(camps)
       ].join(","));
       download(`shop-prices-${r.date.replace(/[: ]/g, "")}.csv`, "\uFEFF" + head.join(",") + "\n" + rows.join("\n"), "text/csv");
       showToast("已导出 CSV");

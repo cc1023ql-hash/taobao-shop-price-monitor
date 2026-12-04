@@ -551,6 +551,74 @@ async () => {
         ? round2(displayPrice + coinDiscount + redPacketDiscount + firstOrderDiscount)
         : null;
 
+      // 判断 PC 列表页是否已直接展示折后价；仅在有明确折扣活动但未直显折后价时推算折后参考价
+      const priceDeductedOnList = /(券后|折后|补贴后|平台加补后|到手价|预估到手|立减后|已减|优惠后)/.test(rawText);
+      let needsPromoCalc = false;
+      let estimatedPromoPrice = null;
+      let promoCalcNote = "";
+      let priceSource = "列表实测";
+
+      if (activityPrice !== null && !priceDeductedOnList && platformPromo) {
+        const calcBase = activityPrice;
+        let est = calcBase;
+        const notes = [];
+
+        const pctM = platformPromo.match(/官方立减\s*(\d+(?:\.\d+)?)%/);
+        const yuanM = !pctM && platformPromo.match(/(?:官方立减|单件直降|直降)\s*[¥￥]?(\d+(?:\.\d+)?)元?/);
+        const multiM = platformPromo.match(/(?:满)?(\d+)件(\d+(?:\.\d+)?)折/);
+        const fullM = platformPromo.match(/(?:跨店|店铺券|品类券|领券|券)?满(\d+)元?减(\d+)元?/);
+        const vipM = platformPromo.match(/88VIP\s*9\.?5折/i);
+
+        if (pctM) {
+          const pct = parseFloat(pctM[1]);
+          if (pct > 0 && pct < 80) {
+            est = round2(est * (1 - pct / 100));
+            notes.push(`官方立减${pct}%`);
+            needsPromoCalc = true;
+          }
+        } else if (yuanM) {
+          const amt = parseFloat(yuanM[1]);
+          if (amt > 0 && amt < est) {
+            est = round2(est - amt);
+            notes.push(`立减¥${amt}`);
+            needsPromoCalc = true;
+          }
+        }
+        if (fullM) {
+          const th = parseFloat(fullM[1]), cut = parseFloat(fullM[2]);
+          if (th > 0 && cut > 0 && cut < th) {
+            if (est >= th) {
+              est = round2(est - cut);
+              notes.push(`满${th}减${cut}`);
+            } else {
+              notes.push(`满${th}减${cut}(需凑单)`);
+            }
+            needsPromoCalc = true;
+          }
+        }
+        if (multiM) {
+          const cnt = parseInt(multiM[1], 10), zhe = parseFloat(multiM[2]);
+          if (cnt >= 2 && zhe > 0 && zhe < 10) {
+            const perUnit = round2(est * (zhe / 10));
+            notes.push(`满${cnt}件${zhe}折(折合单件约¥${perUnit})`);
+            if (est === calcBase) est = perUnit;
+            needsPromoCalc = true;
+          }
+        }
+        if (vipM) {
+          est = round2(est * 0.95);
+          notes.push("88VIP 95折");
+          needsPromoCalc = true;
+        }
+        if (needsPromoCalc) {
+          estimatedPromoPrice = est < calcBase ? est : null;
+          promoCalcNote = estimatedPromoPrice !== null
+            ? `原¥${calcBase} 按「${notes.join("+")}」推算约 ¥${estimatedPromoPrice}`
+            : `含「${notes.join("+")}」，需进详情/结算页核实折后价`;
+          priceSource = "规则推算";
+        }
+      }
+
       const qualityScore =
         (displayPrice !== null ? 100 : 0) +
         (domMatched ? 25 : 0) +
@@ -582,6 +650,11 @@ async () => {
           activityTag,
           rankBadge,
           cardActivities,
+          priceDeductedOnList,
+          needsPromoCalc,
+          estimatedPromoPrice,
+          promoCalcNote,
+          priceSource,
           firstOrderPromo,
           platformPromo,
           _qualityScore: qualityScore
@@ -797,7 +870,9 @@ async () => {
       badgeCardsFiltered,
       firstOrderCount,
       coreSkuCheck,
-      coreIdsSource
+      coreIdsSource,
+      needsPromoCalcCount: items.filter((x) => Boolean(x.needsPromoCalc)).length,
+      coreNeedsVerifyIds: coreIds.filter((id) => Boolean(itemMap.get(id)?.needsPromoCalc)).slice(0, 5)
     },
     stats: {
       totalItems: items.length,

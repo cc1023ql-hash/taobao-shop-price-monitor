@@ -3,9 +3,16 @@
   "storeUrl": "https://shopxxxxxxxx.taobao.com/category.htm",
   "minIntervalMinutes": 30,
   "blockedCooldownMinutes": 60,
+  "promoFallback": {
+    "mode": "hybrid",
+    "maxCoreVerify": 5,
+    "delayMinSec": 3,
+    "delayMaxSec": 6,
+    "allowCheckoutPreview": true
+  },
   "categoryRules": [
     { "name": "示例分类A", "keywords": ["关键词1", "关键词2"] },
     { "name": "示例分类B", "keywords": ["关键词3"] }
   ],
-  "_comment": "storeUrl 填淘宝/天猫 PC 端店铺的「全部宝贝 / 所有商品」列表页；storeName 留空自动识别；minIntervalMinutes 为两次采集最小间隔（防高频给盾）；blockedCooldownMinutes 为触发淘宝盾/异常后的冷却分钟数；categoryRules 用于看板按标题关键词分类。"
+  "_comment": "storeUrl 填淘宝/天猫 PC 端店铺的「全部宝贝 / 所有商品」列表页；promoFallback.mode 默认 hybrid（正常显示折后价时 0 额外操作；仅当 PC 列表页未扣减折扣时，全店先按规则推算 + 仅对 watchlist 核心款最多 maxCoreVerify 款进详情/结算预览核价，严禁提交订单）。"
 }
