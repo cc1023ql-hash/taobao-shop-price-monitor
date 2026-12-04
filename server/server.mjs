@@ -143,13 +143,65 @@ async function handleSync(payload) {
     INSERT INTO price_records (
       snapshot_id, shop_id, item_id, captured_at,
       raw_price, final_price, api_price, dom_price,
+      display_price, coin_discount, first_order_discount,
+      activity_price, before_first_order_price, estimated_promo_price, promo_calc_note,
+      rank_badge, specific_activities_json, activity_window,
       price_diff_flag, price_source, sales_count,
       activity_summary, campaign_start, campaign_end
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
+
+  const round2 = (n) => Number(Number(n).toFixed(2));
+  const campaigns = Array.isArray(payload.detectedActivities) ? payload.detectedActivities : [];
+
+  function fmtCampWin(c) {
+    if (!c) return "";
+    const st = String(c.startTime || c.start_time || "").slice(0, 16);
+    const et = String(c.endTime || c.end_time || "").slice(0, 16);
+    if (st && et) return `${st} ~ ${et}`;
+    if (st) return `${st} 起`;
+    if (et) return `至 ${et}`;
+    return c.timeText || c.time_text || "具体时间待确认";
+  }
 
   db.exec("BEGIN;");
   try {
+    // 先同步活动日历，方便随后绑定到商品上
+    const upsertCamp = db.prepare(`
+      INSERT INTO campaigns (shop_id, title, start_time, end_time, time_confirmed, level, rules, source, note, time_text, item_ids_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(shop_id, title) DO UPDATE SET
+        start_time = COALESCE(NULLIF(excluded.start_time, ''), campaigns.start_time),
+        end_time = COALESCE(NULLIF(excluded.end_time, ''), campaigns.end_time),
+        time_confirmed = MAX(campaigns.time_confirmed, excluded.time_confirmed),
+        level = COALESCE(NULLIF(excluded.level, ''), campaigns.level),
+        rules = COALESCE(NULLIF(excluded.rules, ''), campaigns.rules),
+        source = CASE WHEN campaigns.source = '手动登记' THEN campaigns.source ELSE excluded.source END,
+        time_text = COALESCE(NULLIF(excluded.time_text, ''), campaigns.time_text),
+        item_ids_json = excluded.item_ids_json,
+        updated_at = excluded.updated_at
+    `);
+    for (const c of campaigns) {
+      const title = c?.title || c?.name;
+      if (!title) continue;
+      upsertCamp.run(
+        shopId,
+        String(title),
+        String(c.startTime || ""),
+        String(c.endTime || ""),
+        c.startTime && c.endTime ? 1 : 0,
+        String(c.level || "日常活动"),
+        String(c.rules || ""),
+        String(c.source || "页面自动检测"),
+        String(c.note || ""),
+        String(c.timeText || ""),
+        JSON.stringify(c.itemIds || []),
+        capturedAt
+      );
+    }
+
+    const shopCamps = db.prepare("SELECT * FROM campaigns WHERE shop_id = ?").all(shopId);
+
     for (const item of items) {
       if (!item.itemId) continue;
       const itemId = String(item.itemId);
@@ -166,14 +218,39 @@ async function handleSync(payload) {
         capturedAt
       );
 
-      const apiP = Number.isFinite(Number(item.apiPrice)) ? Number(item.apiPrice) : null;
-      const domP = Number.isFinite(Number(item.domPrice)) ? Number(item.domPrice) : null;
-      const finalP = Number.isFinite(Number(item.finalPrice)) ? Number(item.finalPrice) : domP ?? apiP;
-      const rawP = Number.isFinite(Number(item.rawPrice)) ? Number(item.rawPrice) : finalP;
+      const apiP = Number.isFinite(Number(item.apiPrice)) ? round2(item.apiPrice) : null;
+      const domP = Number.isFinite(Number(item.domPrice)) ? round2(item.domPrice) : null;
+      const displayP = Number.isFinite(Number(item.displayPrice)) ? round2(item.displayPrice) : Number.isFinite(Number(item.finalPrice)) ? round2(item.finalPrice) : domP ?? apiP;
+      const coinD = Number.isFinite(Number(item.coinDiscount)) ? round2(item.coinDiscount) : 0;
+      const foD = Number.isFinite(Number(item.firstOrderDiscount)) ? round2(item.firstOrderDiscount) : 0;
+      const actP = Number.isFinite(Number(item.activityPrice)) ? round2(item.activityPrice) : displayP !== null ? round2(displayP + coinD) : null;
+      const beforeFoP = Number.isFinite(Number(item.beforeFirstOrderPrice)) ? round2(item.beforeFirstOrderPrice) : actP !== null ? round2(actP + foD) : null;
+      const estPromoP = Number.isFinite(Number(item.estimatedPromoPrice)) ? round2(item.estimatedPromoPrice) : null;
+      const finalP = displayP;
+      const rawP = Number.isFinite(Number(item.rawPrice)) ? round2(item.rawPrice) : beforeFoP ?? finalP;
       const diffFlag =
         apiP !== null && domP !== null && Math.abs(apiP - domP) > 0.5 && Math.abs(apiP - domP) / Math.max(apiP, domP, 1) > 0.03
           ? 1
           : 0;
+
+      const cardActs = Array.isArray(item.specificActivities)
+        ? item.specificActivities.filter(Boolean)
+        : String(item.activitySummary || "").split(/[；|]/).map((s) => s.trim()).filter((s) => s && s !== "无活动日常款");
+
+      const matchedCamps = [];
+      for (const c of shopCamps) {
+        let ids = [];
+        try { ids = JSON.parse(c.item_ids_json || "[]"); } catch {}
+        const hitById = ids.includes(itemId);
+        const hitByText = cardActs.some((a) => a.includes(c.title) || (c.title === "官方立减" && /官方立减/.test(a)) || (c.title.includes("加补") && /加补|补贴/.test(a)));
+        const isStoreWide = /双12|双11|年货节|618|三八|大促/.test(c.title) || c.level === "S级大促" || c.level === "A级活动";
+        if (hitById || hitByText || isStoreWide) {
+          matchedCamps.push(c);
+        }
+      }
+      const actWindow = matchedCamps.map((c) => `${c.title}（${fmtCampWin(c)}）`).join("；");
+      const mergedActs = [...new Set([...cardActs, ...matchedCamps.map((c) => `${c.title}｜${fmtCampWin(c)}`)])];
+      const actSummary = mergedActs.length ? mergedActs.join("；") : "无活动日常款";
 
       insertPriceStmt.run(
         snapshotId,
@@ -184,37 +261,22 @@ async function handleSync(payload) {
         finalP,
         apiP,
         domP,
+        displayP,
+        coinD,
+        foD,
+        actP,
+        beforeFoP,
+        estPromoP,
+        String(item.promoCalcNote || ""),
+        String(item.rankBadge || ""),
+        JSON.stringify(mergedActs),
+        actWindow,
         diffFlag,
         item.priceSource || (apiP !== null && domP !== null ? "API_DOM_VERIFIED" : apiP !== null ? "API_ONLY" : "DOM_ONLY"),
         Number(item.salesCount || 0),
-        String(item.activitySummary || ""),
-        String(item.campaignStart || ""),
-        String(item.campaignEnd || "")
-      );
-    }
-
-    // 同步活动日历
-    const campaigns = Array.isArray(payload.detectedActivities) ? payload.detectedActivities : [];
-    const upsertCamp = db.prepare(`
-      INSERT INTO campaigns (shop_id, title, start_time, end_time, time_confirmed, item_ids_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT(shop_id, title) DO UPDATE SET
-        start_time = COALESCE(NULLIF(excluded.start_time, ''), campaigns.start_time),
-        end_time = COALESCE(NULLIF(excluded.end_time, ''), campaigns.end_time),
-        time_confirmed = MAX(campaigns.time_confirmed, excluded.time_confirmed),
-        item_ids_json = excluded.item_ids_json,
-        updated_at = excluded.updated_at
-    `);
-    for (const c of campaigns) {
-      if (!c?.title) continue;
-      upsertCamp.run(
-        shopId,
-        String(c.title),
-        String(c.startTime || ""),
-        String(c.endTime || ""),
-        c.startTime && c.endTime ? 1 : 0,
-        JSON.stringify(c.itemIds || []),
-        capturedAt
+        actSummary,
+        String(item.campaignStart || matchedCamps[0]?.start_time || ""),
+        String(item.campaignEnd || matchedCamps[0]?.end_time || "")
       );
     }
 
@@ -285,9 +347,9 @@ function buildDashboardData(shopIdParam) {
     const prevMap = new Map();
     if (prevValid) {
       const prevRows = db
-        .prepare("SELECT item_id, final_price FROM price_records WHERE snapshot_id = ?")
+        .prepare("SELECT item_id, final_price, display_price, activity_price, before_first_order_price FROM price_records WHERE snapshot_id = ?")
         .all(prevValid.id);
-      for (const r of prevRows) prevMap.set(r.item_id, r.final_price);
+      for (const r of prevRows) prevMap.set(r.item_id, r);
     }
 
     // 计算近 30 天最低价
@@ -304,14 +366,25 @@ function buildDashboardData(shopIdParam) {
     const minMap = new Map(minRows.map((r) => [r.item_id, r.min_30d]));
 
     items = currRows.map((r) => {
-      const prevPrice = prevMap.get(r.item_id) ?? null;
+      const prev = prevMap.get(r.item_id) || null;
+      const prevPrice = prev ? prev.final_price : null;
       const diff = prevPrice !== null && r.final_price !== null ? Number((r.final_price - prevPrice).toFixed(2)) : 0;
       const diffPct = prevPrice && diff !== 0 ? Number(((diff / prevPrice) * 100).toFixed(2)) : 0;
       const min30d = minMap.get(r.item_id) ?? r.final_price;
       const is30dLow = r.final_price !== null && min30d !== null && r.final_price <= min30d;
+      let specificActivities = [];
+      try { specificActivities = JSON.parse(r.specific_activities_json || "[]"); } catch {}
       return {
         ...r,
+        display_price: r.display_price ?? r.final_price,
+        coin_discount: Number(r.coin_discount || 0),
+        first_order_discount: Number(r.first_order_discount || 0),
+        activity_price: r.activity_price ?? (r.final_price !== null ? Number((r.final_price + Number(r.coin_discount || 0)).toFixed(2)) : null),
+        before_first_order_price: r.before_first_order_price ?? (r.final_price !== null ? Number((r.final_price + Number(r.coin_discount || 0) + Number(r.first_order_discount || 0)).toFixed(2)) : null),
+        specific_activities: specificActivities,
         prev_price: prevPrice,
+        prev_activity_price: prev ? (prev.activity_price ?? prev.final_price) : null,
+        prev_before_first_order_price: prev ? (prev.before_first_order_price ?? prev.final_price) : null,
         diff,
         diff_pct: diffPct,
         min_30d: min30d,
@@ -328,7 +401,7 @@ function buildDashboardData(shopIdParam) {
     .all(shopId);
 
   const campaigns = db
-    .prepare("SELECT * FROM campaigns WHERE shop_id = ? ORDER BY updated_at DESC")
+    .prepare("SELECT * FROM campaigns WHERE shop_id = ? ORDER BY start_time ASC, updated_at DESC")
     .all(shopId);
 
   return {
@@ -375,7 +448,7 @@ const server = http.createServer(async (req, res) => {
       const item = db.prepare("SELECT * FROM items WHERE item_id = ?").get(itemId);
       const history = db
         .prepare(
-          `SELECT pr.captured_at, pr.raw_price, pr.final_price, pr.api_price, pr.dom_price, pr.price_source, pr.activity_summary
+          `SELECT pr.captured_at, pr.raw_price, pr.final_price, pr.display_price, pr.coin_discount, pr.first_order_discount, pr.activity_price, pr.before_first_order_price, pr.api_price, pr.dom_price, pr.price_source, pr.activity_summary
            FROM price_records pr
            JOIN snapshots s ON pr.snapshot_id = s.id
            WHERE pr.item_id = ? AND s.status IN ('VALID', 'RESOLVED_VALID')
@@ -395,9 +468,40 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === "/api/campaigns" && req.method === "POST") {
+      const { id, shopId, title, startTime, endTime, level, rules, source, note } = await readBody(req);
+      const targetShop = shopId || db.prepare("SELECT shop_id FROM shops ORDER BY updated_at DESC LIMIT 1").get()?.shop_id;
+      if (!targetShop || !title) {
+        sendJson(res, 400, { error: "缺少店铺ID或活动名称" });
+        return;
+      }
+      const now = new Date().toISOString();
+      if (id) {
+        db.prepare(`UPDATE campaigns SET title=?, start_time=?, end_time=?, time_confirmed=?, level=?, rules=?, source=?, note=?, updated_at=? WHERE id=?`)
+          .run(title, startTime || "", endTime || "", startTime && endTime ? 1 : 0, level || "A级活动", rules || "", source || "手动登记", note || "", now, Number(id));
+      } else {
+        db.prepare(`
+          INSERT INTO campaigns (shop_id, title, start_time, end_time, time_confirmed, level, rules, source, note, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(shop_id, title) DO UPDATE SET
+            start_time=excluded.start_time, end_time=excluded.end_time, time_confirmed=excluded.time_confirmed,
+            level=excluded.level, rules=excluded.rules, source=excluded.source, note=excluded.note, updated_at=excluded.updated_at
+        `).run(targetShop, title, startTime || "", endTime || "", startTime && endTime ? 1 : 0, level || "A级活动", rules || "", source || "手动登记", note || "", now);
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname.match(/^\/api\/campaigns\/\d+$/) && req.method === "DELETE") {
+      const campId = Number(pathname.split("/")[3]);
+      db.prepare("DELETE FROM campaigns WHERE id = ?").run(campId);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (pathname.match(/^\/api\/snapshots\/\d+\/resolve$/) && req.method === "POST") {
       const snapId = Number(pathname.split("/")[3]);
-      const { action } = await readBody(req); // "approve" | "discard"
+      const { action } = await readBody(req);
       const nextStatus = action === "approve" ? "RESOLVED_VALID" : "DISCARDED";
       db.prepare("UPDATE snapshots SET status = ? WHERE id = ?").run(nextStatus, snapId);
       sendJson(res, 200, { ok: true, status: nextStatus });

@@ -5,42 +5,59 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>淘宝价格雷达 · 本地监控看板</title>
   <style>
-    :root { --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; --primary:#2563eb; --red:#e11d48; --green:#16a34a; --amber:#d97706; }
+    :root { --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; --primary:#2563eb; --red:#e11d48; --green:#16a34a; --amber:#d97706; --indigo:#4f46e5; }
     * { box-sizing:border-box; }
     body { margin:0; font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
-    header { background:#0f172a; color:#fff; padding:14px 24px; display:flex; align-items:center; justify-content:space-between; }
+    header { background:#0f172a; color:#fff; padding:14px 24px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; }
     header h1 { margin:0; font-size:18px; display:flex; align-items:center; gap:10px; }
-    select, input { padding:7px 12px; border-radius:6px; border:1px solid var(--border); font-size:13px; }
-    .container { max-width:1360px; margin:20px auto; padding:0 20px; }
-    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin-bottom:20px; }
-    .stat-card { background:var(--card); padding:16px; border-radius:10px; border:1px solid var(--border); }
+    select, input, textarea { padding:7px 12px; border-radius:6px; border:1px solid var(--border); font-size:13px; }
+    .container { max-width:1440px; margin:20px auto; padding:0 20px; }
+    .card { background:var(--card); border-radius:10px; border:1px solid var(--border); padding:16px; margin-bottom:16px; }
+    .card-hd { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:8px; }
+    .card-hd h2 { margin:0; font-size:15px; }
+    .camp-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:12px; }
+    .camp-card { padding:14px; border-radius:8px; border:1px solid var(--border); background:#f8fafc; }
+    .camp-card.now { background:#fff1f2; border-color:#fecdd3; }
+    .camp-card.next { background:#eef2ff; border-color:#c7d2fe; }
+    .camp-card .t { font-size:12px; color:var(--muted); margin-bottom:6px; font-weight:600; }
+    .camp-card .big { font-size:16px; font-weight:700; margin-bottom:4px; }
+    .mode-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:#fff7ed; border:1px solid #fed7aa; padding:10px 14px; border-radius:10px; margin-bottom:16px; }
+    .mode-pill { padding:6px 12px; border-radius:999px; border:1px solid #fdba74; background:#fff; cursor:pointer; font-size:12px; font-weight:600; color:#9a3412; }
+    .mode-pill.active { background:#ea580c; color:#fff; border-color:#ea580c; }
+    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:12px; margin-bottom:16px; }
+    .stat-card { background:var(--card); padding:14px 16px; border-radius:10px; border:1px solid var(--border); }
     .stat-label { font-size:12px; color:var(--muted); margin-bottom:6px; }
-    .stat-val { font-size:24px; font-weight:700; }
-    .tabs { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; align-items:center; }
-    .btn { padding:7px 14px; border-radius:6px; border:1px solid var(--border); background:#fff; cursor:pointer; font-size:13px; color:var(--text); }
+    .stat-val { font-size:22px; font-weight:700; }
+    .tabs { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; align-items:center; }
+    .btn { padding:6px 12px; border-radius:6px; border:1px solid var(--border); background:#fff; cursor:pointer; font-size:12px; color:var(--text); }
     .btn.active { background:var(--primary); color:#fff; border-color:var(--primary); }
+    .btn-sm { padding:4px 9px; font-size:12px; }
     .btn-danger { background:#fee2e2; color:#991b1b; border-color:#fecaca; }
     .btn-success { background:#dcfce7; color:#166534; border-color:#bbf7d0; }
-    .panel { background:var(--card); border-radius:10px; border:1px solid var(--border); overflow:hidden; margin-bottom:20px; }
+    .panel { background:var(--card); border-radius:10px; border:1px solid var(--border); overflow-x:auto; margin-bottom:18px; }
     table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; }
-    th { background:#f8fafc; padding:12px 14px; color:var(--muted); font-weight:600; border-bottom:1px solid var(--border); }
-    td { padding:11px 14px; border-bottom:1px solid var(--border); vertical-align:middle; }
+    th { background:#f8fafc; padding:10px 12px; color:var(--muted); font-weight:600; border-bottom:1px solid var(--border); white-space:nowrap; }
+    td { padding:10px 12px; border-bottom:1px solid var(--border); vertical-align:middle; }
     tr:hover { background:#f8fafc; }
-    .tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+    .tag { display:inline-block; padding:2px 7px; border-radius:999px; font-size:11px; font-weight:600; margin:1px 2px 1px 0; }
     .tag-ok { background:#dcfce7; color:#166534; }
-    .tag-warn { background:#fef3c7; color:#92400e; }
+    .tag-warn { background:#fef3c7; color:var(--amber); }
     .tag-bad { background:#fee2e2; color:#991b1b; }
     .tag-blue { background:#dbeafe; color:#1e40af; }
-    .item-cell { display:flex; align-items:center; gap:10px; max-width:340px; }
+    .tag-indigo { background:#e0e7ff; color:#3730a3; }
+    .tag-gray { background:#f1f5f9; color:#475569; }
+    .item-cell { display:flex; align-items:center; gap:10px; max-width:320px; }
     .item-cell img { width:44px; height:44px; object-fit:cover; border-radius:6px; background:#e2e8f0; flex-shrink:0; }
     .modal-bg { position:fixed; inset:0; background:rgba(15,23,42,.55); display:none; align-items:center; justify-content:center; z-index:999; }
-    .modal { background:#fff; width:760px; max-width:94vw; border-radius:12px; padding:20px; max-height:86vh; overflow:auto; }
+    .modal { background:#fff; width:780px; max-width:95vw; border-radius:12px; padding:20px; max-height:88vh; overflow:auto; }
     svg.chart { width:100%; height:220px; background:#f8fafc; border-radius:8px; border:1px solid var(--border); }
+    .form-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+    .form-grid label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
   </style>
 </head>
 <body>
   <header>
-    <h1>📡 淘宝价格雷达 <span style="font-size:12px;font-weight:400;color:#94a3b8;">被动捕获 · 双检核验 · 异常熔断</span></h1>
+    <h1>📡 淘宝价格雷达 <span style="font-size:12px;font-weight:400;color:#94a3b8;">被动捕获 · 多口径价格 · 活动同步 · 异常熔断</span></h1>
     <div style="display:flex;gap:10px;align-items:center;">
       <select id="shopSelect"></select>
       <button class="btn" onclick="loadDashboard()">刷新</button>
@@ -48,31 +65,63 @@
   </header>
 
   <div class="container">
-    <div id="suspectBanner"></div>
+    <!-- 一、活动日历与时间窗板块 -->
+    <section class="card">
+      <div class="card-hd">
+        <h2>🗓️ 店铺活动日历 &amp; 精确时间窗（标准时钟格式）</h2>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button class="btn btn-sm" id="btnToggleCal">展开/收起日历表</button>
+          <button class="btn btn-sm active" onclick="openCampModal()">+ 登记活动</button>
+        </div>
+      </div>
+      <div class="camp-grid" id="campaignCards"></div>
+      <div id="calendarBox" style="display:none;margin-top:14px;overflow-x:auto;">
+        <table>
+          <thead><tr><th>状态</th><th>活动名称</th><th>开始时间</th><th>结束时间</th><th>级别</th><th>规则</th><th>来源</th><th>操作</th></tr></thead>
+          <tbody id="calendarBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 二、计价口径切换栏 -->
+    <div class="mode-bar" id="priceModeBar"></div>
+
+    <!-- 三、KPI 概览 -->
     <div class="stats" id="statsRow"></div>
 
-    <div class="tabs">
-      <button class="btn active" data-filter="all">全部商品</button>
-      <button class="btn" data-filter="watchlist">⭐ 核心款</button>
-      <button class="btn" data-filter="down">📉 降价</button>
-      <button class="btn" data-filter="up">📈 涨价</button>
-      <button class="btn" data-filter="low30">🔥 近30天新低</button>
-      <button class="btn" data-filter="diff">⚠️ 接口/DOM差异</button>
-      <input id="searchInput" placeholder="搜索标题或商品ID..." style="margin-left:auto;width:240px;" />
-    </div>
+    <!-- 四、筛选与具体活动胶囊 -->
+    <section class="card" style="padding:12px 16px;">
+      <div class="tabs">
+        <button class="btn active" data-filter="all">全部商品</button>
+        <button class="btn" data-filter="watchlist">⭐ 核心款</button>
+        <button class="btn" data-filter="down">📉 降价</button>
+        <button class="btn" data-filter="up">📈 涨价</button>
+        <button class="btn" data-filter="low30">🔥 近30天新低</button>
+        <button class="btn" data-filter="has_first_order">🎁 有首单礼金</button>
+        <button class="btn" data-filter="has_coin">🪙 可叠淘金币</button>
+        <button class="btn" data-filter="diff">⚠️ 接口/DOM差异</button>
+        <input id="searchInput" placeholder="搜索标题或商品ID..." style="margin-left:auto;width:240px;" />
+      </div>
+      <div class="tabs" id="activityPills" style="margin-bottom:0;padding-top:8px;border-top:1px dashed var(--border);"></div>
+    </section>
 
+    <!-- 五、商品明细表 -->
     <div class="panel">
       <table>
         <thead>
           <tr>
             <th>核心</th>
             <th>商品信息</th>
-            <th>最终到手价</th>
+            <th>实付展示价</th>
+            <th>首单礼金</th>
+            <th>淘金币</th>
+            <th id="thMainPrice" style="color:var(--red);">当前口径价</th>
+            <th>排除首单标价</th>
             <th>上次对比</th>
             <th>接口价 / 页面价</th>
             <th>核验来源</th>
             <th>销量</th>
-            <th>活动明细</th>
+            <th>具体活动 &amp; 开抢时间</th>
             <th>操作</th>
           </tr>
         </thead>
@@ -80,6 +129,7 @@
       </table>
     </div>
 
+    <!-- 六、异常快照隔离审查台 -->
     <div class="panel" id="suspectPanel" style="display:none;">
       <div style="padding:14px 16px;font-weight:700;background:#fffbeb;border-bottom:1px solid #fde68a;color:#92400e;">
         🛡️ 异常快照隔离审查台（已拦截，未污染历史价格主库）
@@ -93,6 +143,7 @@
     </div>
   </div>
 
+  <!-- 单品历史曲线弹窗 -->
   <div class="modal-bg" id="historyModal">
     <div class="modal">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
@@ -101,22 +152,105 @@
       </div>
       <div id="modalChart"></div>
       <table style="margin-top:14px;">
-        <thead><tr><th>时间</th><th>最终价</th><th>接口价 / 页面价</th><th>来源</th><th>活动</th></tr></thead>
+        <thead><tr><th>时间</th><th>展示价</th><th>首单</th><th>淘金币</th><th>含首单活动价</th><th>接口/页面</th><th>来源</th><th>活动</th></tr></thead>
         <tbody id="modalHistoryBody"></tbody>
       </table>
+    </div>
+  </div>
+
+  <!-- 登记/编辑活动弹窗 -->
+  <div class="modal-bg" id="campModal">
+    <div class="modal" style="width:520px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 id="campModalTitle" style="margin:0;font-size:16px;">登记活动</h3>
+        <button class="btn" onclick="document.getElementById('campModal').style.display='none'">关闭</button>
+      </div>
+      <div class="form-grid">
+        <label style="grid-column:1/-1;">活动名称<input id="cfTitle" placeholder="如：2026 双12 / 店铺会员日" /></label>
+        <label>开始时间（YYYY-MM-DD HH:mm）<input id="cfStart" placeholder="2026-12-08 20:00" /></label>
+        <label>结束时间（YYYY-MM-DD HH:mm）<input id="cfEnd" placeholder="2026-12-12 23:59" /></label>
+        <label>级别<select id="cfLevel"><option>S级大促</option><option>A级活动</option><option>日常活动</option></select></label>
+        <label>来源<select id="cfSource"><option>手动登记</option><option>官方公告</option><option>页面实测</option></select></label>
+        <label style="grid-column:1/-1;">活动规则<input id="cfRules" placeholder="如：官方立减15% + 跨店满200减30" /></label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;">
+        <button class="btn" onclick="document.getElementById('campModal').style.display='none'">取消</button>
+        <button class="btn active" onclick="submitCampaign()">保存活动</button>
+      </div>
     </div>
   </div>
 
   <script>
     let dashData = null;
     let currentFilter = "all";
+    let currentActFilter = "全部";
+    let showCal = false;
+    let editingCampId = null;
+
+    const PRICE_MODES = {
+      display: { label: "实付到手价（含首单+淘金币）", short: "实付到手价", note: "与页面红字展示价一致" },
+      activity: { label: "含首单活动价（剔除淘金币）", short: "含首单活动价", note: "保留首单礼金，加回淘金币抵扣" },
+      before_first: { label: "排除首单标价", short: "排除首单标价", note: "加回首单礼金后的日常标价" },
+      estimated: { label: "折后参考价（推算）", short: "折后参考价", note: "列表未直显折后价时按活动规则推算" }
+    };
+    let priceMode = localStorage.getItem("radar_pricemode") || "display";
+    let excludeCoin = localStorage.getItem("radar_exclude_coin") === "1";
+
+    const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const money = (v) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? `¥${Number(v).toFixed(2)}` : "-");
+
+    function effectiveDisplay(it) {
+      const base = it.display_price ?? it.final_price;
+      if (base === null || base === undefined) return null;
+      return excludeCoin ? Number((Number(base) + Number(it.coin_discount || 0)).toFixed(2)) : Number(base);
+    }
+
+    function priceOf(it) {
+      if (priceMode === "activity") return it.activity_price ?? effectiveDisplay(it);
+      if (priceMode === "before_first") return it.before_first_order_price ?? it.activity_price ?? effectiveDisplay(it);
+      if (priceMode === "estimated") return it.estimated_promo_price ?? it.activity_price ?? effectiveDisplay(it);
+      return effectiveDisplay(it);
+    }
+
+    function prevPriceOf(it) {
+      if (priceMode === "activity") return it.prev_activity_price ?? it.prev_price;
+      if (priceMode === "before_first") return it.prev_before_first_order_price ?? it.prev_price;
+      return it.prev_price;
+    }
+
+    function fmtNowMin() {
+      const d = new Date();
+      const p = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    }
+
+    function campWindow(c) {
+      const st = String(c.start_time || "").slice(0, 16);
+      const et = String(c.end_time || "").slice(0, 16);
+      if (st && et) return `${st} ~ ${et}`;
+      if (st) return `${st} 起`;
+      if (et) return `至 ${et}`;
+      return c.time_text || "具体时间待确认";
+    }
+
+    function campStatus(c, nowMin) {
+      const st = String(c.start_time || "").slice(0, 16);
+      const et = String(c.end_time || "").slice(0, 16);
+      if (st && nowMin < st) return "未开始";
+      if (et && nowMin > et) return "已结束";
+      if (st || et) return "进行中";
+      return "进行中";
+    }
 
     async function loadDashboard() {
       const shopId = document.getElementById("shopSelect").value || "";
       const res = await fetch(`/api/dashboard?shopId=${encodeURIComponent(shopId)}`);
       dashData = await res.json();
       renderShops();
+      renderCampaigns();
+      renderPriceModeBar();
       renderStats();
+      renderActivityPills();
       renderItems();
       renderSuspects();
     }
@@ -128,26 +262,100 @@
         return;
       }
       sel.innerHTML = dashData.shops
-        .map((s) => `<option value="${s.shop_id}" ${s.shop_id === dashData.activeShop?.shop_id ? "selected" : ""}>${s.shop_name}</option>`)
+        .map((s) => `<option value="${esc(s.shop_id)}" ${s.shop_id === dashData.activeShop?.shop_id ? "selected" : ""}>${esc(s.shop_name)}</option>`)
         .join("");
     }
+
+    function renderCampaigns() {
+      const list = dashData.campaigns || [];
+      const nowMin = fmtNowMin();
+      const ongoing = list.filter((c) => campStatus(c, nowMin) === "进行中");
+      const upcoming = list.filter((c) => campStatus(c, nowMin) === "未开始");
+      const past = list.filter((c) => campStatus(c, nowMin) === "已结束").slice(-2);
+
+      document.getElementById("campaignCards").innerHTML = `
+        <div class="camp-card now">
+          <div class="t">当前进行中</div>
+          ${ongoing.length ? ongoing.map((c) => `<div class="big">${esc(c.title)} <span class="tag tag-ok">${esc(c.source || "页面检测")}</span></div><div style="font-size:12px;color:#475569;">${esc(campWindow(c))} · ${esc(c.level || "日常活动")}</div><div style="font-size:12px;margin-top:4px;">${esc(c.rules || "-")}</div>`).join('<hr style="border:none;border-top:1px dashed #fecdd3;margin:8px 0">') : '<div class="big" style="color:var(--muted)">日常销售期</div><div style="font-size:12px;color:var(--muted)">当前无进行中活动，可点右上角「+ 登记活动」</div>'}
+        </div>
+        <div class="camp-card next">
+          <div class="t">下一场活动预告</div>
+          ${upcoming.length ? `<div class="big">${esc(upcoming[0].title)} <span class="tag tag-indigo">${esc(upcoming[0].source || "")}</span></div><div style="font-size:12px;color:#475569;">${esc(campWindow(upcoming[0]))} · ${esc(upcoming[0].level || "")}</div><div style="font-size:12px;margin-top:4px;">${esc(upcoming[0].rules || "-")}</div>` : '<div class="big" style="color:var(--muted)">暂无预告</div><div style="font-size:12px;color:var(--muted)">可在店铺大促前手动登记精确小时</div>'}
+        </div>
+        <div class="camp-card">
+          <div class="t">近期已结束（复盘参考）</div>
+          ${past.length ? past.map((c) => `<div><b>${esc(c.title)}</b> <span style="font-size:11px;color:var(--muted)">${esc(campWindow(c))}</span></div>`).join("") : '<div style="color:var(--muted);font-size:13px;">暂无已结束记录</div>'}
+        </div>
+      `;
+
+      document.getElementById("calendarBox").style.display = showCal ? "block" : "none";
+      document.getElementById("calendarBody").innerHTML = list.length
+        ? list.map((c) => {
+            const st = campStatus(c, nowMin);
+            const cls = st === "进行中" ? "tag-bad" : st === "未开始" ? "tag-indigo" : "tag-gray";
+            return `<tr>
+              <td><span class="tag ${cls}">${st}</span></td>
+              <td><b>${esc(c.title)}</b></td>
+              <td>${esc(c.start_time || "-")}</td>
+              <td>${esc(c.end_time || "-")}</td>
+              <td>${esc(c.level || "-")}</td>
+              <td style="max-width:260px;">${esc(c.rules || "-")}</td>
+              <td>${esc(c.source || "-")}</td>
+              <td><button class="btn btn-sm" onclick="openCampModal(${c.id})">编辑</button> <button class="btn btn-sm btn-danger" onclick="delCampaign(${c.id})">删除</button></td>
+            </tr>`;
+          }).join("")
+        : '<tr><td colspan="8" style="text-align:center;color:var(--muted);">暂无登记活动</td></tr>';
+    }
+
+    function renderPriceModeBar() {
+      const m = PRICE_MODES[priceMode] || PRICE_MODES.display;
+      document.getElementById("priceModeBar").innerHTML =
+        `<b style="color:#9a3412;font-size:13px;">计价口径：</b>` +
+        Object.entries(PRICE_MODES).map(([k, v]) => `<button class="mode-pill ${priceMode === k ? "active" : ""}" onclick="setPriceMode('${k}')">${v.label}</button>`).join("") +
+        `<label class="mode-pill ${excludeCoin ? "active" : ""}" style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" ${excludeCoin ? "checked" : ""} onchange="toggleExcludeCoin(this.checked)" style="margin:0;accent-color:#ea580c;" />取消淘金币</label>` +
+        `<span style="font-size:12px;color:#9a3412;">${esc(m.note)}</span>`;
+      document.getElementById("thMainPrice").textContent = m.short;
+    }
+
+    function setPriceMode(m) { priceMode = m; localStorage.setItem("radar_pricemode", m); renderPriceModeBar(); renderItems(); }
+    function toggleExcludeCoin(v) { excludeCoin = v; localStorage.setItem("radar_exclude_coin", v ? "1" : "0"); renderPriceModeBar(); renderItems(); }
 
     function renderStats() {
       const items = dashData.items || [];
       const downCnt = items.filter((i) => i.diff < 0).length;
       const upCnt = items.filter((i) => i.diff > 0).length;
       const lowCnt = items.filter((i) => i.is_30d_low).length;
-      const verifiedCnt = items.filter((i) => i.price_source === "API_DOM_VERIFIED").length;
+      const foCnt = items.filter((i) => Number(i.first_order_discount || 0) > 0).length;
+      const coinCnt = items.filter((i) => Number(i.coin_discount || 0) > 0).length;
       const snap = dashData.latestValid;
 
       document.getElementById("statsRow").innerHTML = `
         <div class="stat-card"><div class="stat-label">有效监控商品数</div><div class="stat-val">${items.length}</div></div>
         <div class="stat-card"><div class="stat-label">降价 / 涨价</div><div class="stat-val"><span style="color:var(--green)">${downCnt}</span> / <span style="color:var(--red)">${upCnt}</span></div></div>
         <div class="stat-card"><div class="stat-label">近30天新低</div><div class="stat-val" style="color:var(--primary)">${lowCnt}</div></div>
-        <div class="stat-card"><div class="stat-label">API+DOM 双检命中</div><div class="stat-val">${verifiedCnt}</div></div>
+        <div class="stat-card"><div class="stat-label">含首单礼金 / 淘金币</div><div class="stat-val" style="font-size:18px;">${foCnt} / ${coinCnt} 款</div></div>
         <div class="stat-card"><div class="stat-label">最新有效快照</div><div class="stat-val" style="font-size:14px;padding-top:6px;">${snap ? snap.captured_at.slice(0, 16).replace("T", " ") : "暂无"}</div></div>
       `;
     }
+
+    function renderActivityPills() {
+      const items = dashData.items || [];
+      const cnt = new Map();
+      let noAct = 0;
+      items.forEach((it) => {
+        const acts = it.specific_activities || [];
+        if (!acts.length) { noAct++; return; }
+        acts.forEach((a) => cnt.set(a, (cnt.get(a) || 0) + 1));
+      });
+      const top = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
+      document.getElementById("activityPills").innerHTML =
+        `<span style="font-size:12px;color:var(--muted);">按具体活动筛选：</span>` +
+        `<button class="btn btn-sm ${currentActFilter === "全部" ? "active" : ""}" onclick="setActFilter('全部')">全部 (${items.length})</button>` +
+        top.map(([name, n]) => `<button class="btn btn-sm ${currentActFilter === name ? "active" : ""}" onclick="setActFilter('${esc(name)}')">${esc(name)} (${n})</button>`).join("") +
+        (noAct ? `<button class="btn btn-sm ${currentActFilter === "无活动日常款" ? "active" : ""}" onclick="setActFilter('无活动日常款')">无活动日常款 (${noAct})</button>` : "");
+    }
+
+    function setActFilter(name) { currentActFilter = name; renderActivityPills(); renderItems(); }
 
     function renderItems() {
       const kw = (document.getElementById("searchInput").value || "").trim().toLowerCase();
@@ -156,87 +364,124 @@
       if (currentFilter === "down") list = list.filter((i) => i.diff < 0);
       if (currentFilter === "up") list = list.filter((i) => i.diff > 0);
       if (currentFilter === "low30") list = list.filter((i) => i.is_30d_low);
+      if (currentFilter === "has_first_order") list = list.filter((i) => Number(i.first_order_discount || 0) > 0);
+      if (currentFilter === "has_coin") list = list.filter((i) => Number(i.coin_discount || 0) > 0);
       if (currentFilter === "diff") list = list.filter((i) => i.price_diff_flag);
+      if (currentActFilter !== "全部") {
+        list = currentActFilter === "无活动日常款"
+          ? list.filter((i) => !(i.specific_activities || []).length)
+          : list.filter((i) => (i.specific_activities || []).includes(currentActFilter));
+      }
       if (kw) list = list.filter((i) => i.title.toLowerCase().includes(kw) || String(i.item_id).includes(kw));
 
       document.getElementById("itemsBody").innerHTML = list.length
-        ? list
-            .map((it) => {
-              const diffHtml =
-                it.prev_price === null
-                  ? '<span style="color:var(--muted)">首次</span>'
-                  : it.diff === 0
-                  ? '<span style="color:var(--muted)">持平</span>'
-                  : it.diff < 0
-                  ? `<span style="color:var(--green);font-weight:600;">↓ ¥${Math.abs(it.diff)} (${it.diff_pct}%)</span>`
-                  : `<span style="color:var(--red);font-weight:600;">↑ ¥${it.diff} (+${it.diff_pct}%)</span>`;
-              return `
-                <tr>
-                  <td><button class="btn" onclick="toggleWatch('${it.item_id}', ${it.is_watchlist ? 0 : 1})">${it.is_watchlist ? "⭐" : "☆"}</button></td>
-                  <td>
-                    <div class="item-cell">
-                      <img src="${it.pic_url || ""}" onerror="this.style.display='none'" />
-                      <div>
-                        <a href="${it.item_url}" target="_blank" style="color:var(--text);text-decoration:none;font-weight:600;">${it.title}</a>
-                        <div style="font-size:11px;color:var(--muted);">ID: ${it.item_id} ${it.is_30d_low ? '<span class="tag tag-blue">30天新低</span>' : ""}</div>
-                      </div>
+        ? list.map((it) => {
+            const curVal = priceOf(it);
+            const prevVal = prevPriceOf(it);
+            const curDiff = prevVal !== null && curVal !== null ? Number((curVal - prevVal).toFixed(2)) : null;
+            const diffHtml =
+              curDiff === null
+                ? '<span style="color:var(--muted)">首次</span>'
+                : curDiff === 0
+                ? '<span style="color:var(--muted)">持平</span>'
+                : curDiff < 0
+                ? `<span style="color:var(--green);font-weight:600;">↓ ¥${Math.abs(curDiff).toFixed(2)}</span>`
+                : `<span style="color:var(--red);font-weight:600;">↑ ¥${curDiff.toFixed(2)}</span>`;
+            const acts = (it.specific_activities || []);
+            const actsHtml = acts.length
+              ? acts.map((a) => `<span class="tag ${/｜|~/.test(a) ? "tag-indigo" : /首单|新客/.test(a) ? "tag-warn" : "tag-bad"}">${esc(a)}</span>`).join("")
+              : '<span style="color:var(--muted)">无活动日常款</span>';
+            return `
+              <tr>
+                <td><button class="btn btn-sm" onclick="toggleWatch('${esc(it.item_id)}', ${it.is_watchlist ? 0 : 1})">${it.is_watchlist ? "⭐" : "☆"}</button></td>
+                <td>
+                  <div class="item-cell">
+                    <img src="${esc(it.pic_url || "")}" onerror="this.style.display='none'" />
+                    <div>
+                      <a href="${esc(it.item_url)}" target="_blank" style="color:var(--text);text-decoration:none;font-weight:600;">${it.rank_badge ? `<span class="tag tag-warn">${esc(it.rank_badge)}</span>` : ""}${esc(it.title)}</a>
+                      <div style="font-size:11px;color:var(--muted);">ID: ${esc(it.item_id)} ${it.is_30d_low ? '<span class="tag tag-blue">30天新低</span>' : ""}</div>
                     </div>
-                  </td>
-                  <td style="font-weight:700;color:var(--red);font-size:15px;">¥${it.final_price ?? "-"}</td>
-                  <td>${diffHtml}</td>
-                  <td style="font-size:12px;color:var(--muted);">${it.api_price ?? "-"} / ${it.dom_price ?? "-"} ${it.price_diff_flag ? '<span class="tag tag-warn">有差异</span>' : ""}</td>
-                  <td><span class="tag ${it.price_source === "API_DOM_VERIFIED" ? "tag-ok" : "tag-warn"}">${it.price_source}</span></td>
-                  <td>${it.sales_count || 0}</td>
-                  <td style="font-size:12px;color:#0369a1;max-width:200px;">${it.activity_summary || "-"}</td>
-                  <td><button class="btn" onclick="showHistory('${it.item_id}')">曲线</button></td>
-                </tr>`;
-            })
-            .join("")
-        : '<tr><td colspan="9" style="text-align:center;padding:30px;color:var(--muted);">暂无匹配商品</td></tr>';
+                  </div>
+                </td>
+                <td>${money(effectiveDisplay(it))}</td>
+                <td style="color:var(--green);font-weight:600;">${it.first_order_discount > 0 ? `-¥${it.first_order_discount.toFixed(2)}` : "-"}</td>
+                <td style="color:${excludeCoin ? 'var(--muted)' : 'var(--amber)'};">${excludeCoin ? "已取消" : it.coin_discount > 0 ? `-¥${it.coin_discount.toFixed(2)}` : "-"}</td>
+                <td style="font-weight:700;color:var(--red);font-size:15px;" title="${esc(it.promo_calc_note || "")}">${money(curVal)}${it.estimated_promo_price && priceMode !== "estimated" ? `<div style="font-size:11px;color:var(--amber);font-weight:500;">推算折后 ≈¥${Number(it.estimated_promo_price).toFixed(2)}</div>` : ""}</td>
+                <td style="color:var(--muted);">${money(it.before_first_order_price)}</td>
+                <td>${diffHtml}</td>
+                <td style="font-size:12px;color:var(--muted);">${it.api_price ?? "-"} / ${it.dom_price ?? "-"} ${it.price_diff_flag ? '<span class="tag tag-warn">有差异</span>' : ""}</td>
+                <td><span class="tag ${it.price_source === "API_DOM_VERIFIED" ? "tag-ok" : "tag-warn"}">${esc(it.price_source)}</span></td>
+                <td>${it.sales_count || 0}</td>
+                <td style="max-width:250px;">${actsHtml}</td>
+                <td><button class="btn btn-sm" onclick="showHistory('${esc(it.item_id)}')">曲线</button></td>
+              </tr>`;
+          }).join("")
+        : '<tr><td colspan="13" style="text-align:center;padding:30px;color:var(--muted);">暂无匹配商品</td></tr>';
     }
 
     function renderSuspects() {
       const list = dashData.suspectSnapshots || [];
       const panel = document.getElementById("suspectPanel");
-      if (!list.length) {
-        panel.style.display = "none";
-        return;
-      }
+      if (!list.length) { panel.style.display = "none"; return; }
       panel.style.display = "block";
-      document.getElementById("suspectBody").innerHTML = list
-        .map(
-          (s) => `
+      document.getElementById("suspectBody").innerHTML = list.map((s) => `
         <tr>
           <td>#${s.id}</td>
           <td>${s.captured_at.slice(0, 19).replace("T", " ")}</td>
           <td><span class="tag ${s.status === "BLOCKED" ? "tag-bad" : "tag-warn"}">${s.status}</span></td>
           <td>${s.health_score}/100</td>
-          <td style="max-width:360px;">${s.reason}</td>
+          <td style="max-width:360px;">${esc(s.reason)}</td>
           <td>${s.item_count}</td>
           <td style="display:flex;gap:6px;">
             <button class="btn btn-success" onclick="resolveSnap(${s.id}, 'approve')">确认转正</button>
             <button class="btn btn-danger" onclick="resolveSnap(${s.id}, 'discard')">作废</button>
           </td>
-        </tr>`
-        )
-        .join("");
+        </tr>`).join("");
     }
 
     async function toggleWatch(itemId, isWatchlist) {
-      await fetch("/api/watchlist", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ itemId, isWatchlist }),
-      });
+      await fetch("/api/watchlist", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemId, isWatchlist }) });
       loadDashboard();
     }
 
     async function resolveSnap(id, action) {
-      await fetch(`/api/snapshots/${id}/resolve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
+      await fetch(`/api/snapshots/${id}/resolve`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action }) });
+      loadDashboard();
+    }
+
+    function openCampModal(id) {
+      editingCampId = id || null;
+      const c = id ? (dashData.campaigns || []).find((x) => x.id === id) : null;
+      document.getElementById("campModalTitle").textContent = c ? "编辑活动" : "登记活动";
+      document.getElementById("cfTitle").value = c?.title || "";
+      document.getElementById("cfStart").value = c?.start_time || fmtNowMin().slice(0, 10) + " 20:00";
+      document.getElementById("cfEnd").value = c?.end_time || fmtNowMin().slice(0, 10) + " 23:59";
+      document.getElementById("cfLevel").value = c?.level || "A级活动";
+      document.getElementById("cfSource").value = c?.source || "手动登记";
+      document.getElementById("cfRules").value = c?.rules || "";
+      document.getElementById("campModal").style.display = "flex";
+    }
+
+    async function submitCampaign() {
+      const body = {
+        id: editingCampId,
+        shopId: dashData.activeShop?.shop_id,
+        title: document.getElementById("cfTitle").value.trim(),
+        startTime: document.getElementById("cfStart").value.trim(),
+        endTime: document.getElementById("cfEnd").value.trim(),
+        level: document.getElementById("cfLevel").value,
+        source: document.getElementById("cfSource").value,
+        rules: document.getElementById("cfRules").value.trim()
+      };
+      if (!body.title) return alert("请填写活动名称");
+      await fetch("/api/campaigns", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      document.getElementById("campModal").style.display = "none";
+      loadDashboard();
+    }
+
+    async function delCampaign(id) {
+      if (!confirm("确认删除该活动？")) return;
+      await fetch(`/api/campaigns/${id}`, { method: "DELETE" });
       loadDashboard();
     }
 
@@ -245,54 +490,56 @@
       const { item, history } = await res.json();
       document.getElementById("modalTitle").textContent = `📈 ${item?.title || itemId} 历史价格曲线`;
 
-      const prices = history.map((h) => Number(h.final_price || 0)).filter((n) => n > 0);
+      const prices = history.map((h) => Number(h.activity_price || h.final_price || 0)).filter((n) => n > 0);
       if (prices.length >= 2) {
         const minP = Math.min(...prices) * 0.95;
-        const maxP = Math.max(...prices) * 1.05 || 100;
-        const w = 700, h = 180, pad = 24;
-        const pts = history.map((pt, idx) => {
-          const x = pad + (idx / (history.length - 1)) * (w - pad * 2);
-          const y = h - pad - ((Number(pt.final_price) - minP) / Math.max(maxP - minP, 1)) * (h - pad * 2);
+        const maxP = Math.max(...prices) * 1.05 || minP + 1;
+        const W = 700, H = 200, pad = 24;
+        const pts = history.map((h, idx) => {
+          const x = pad + (idx / Math.max(1, history.length - 1)) * (W - pad * 2);
+          const p = Number(h.activity_price || h.final_price || minP);
+          const y = H - pad - ((p - minP) / Math.max(0.01, maxP - minP)) * (H - pad * 2);
           return `${x.toFixed(1)},${y.toFixed(1)}`;
-        });
+        }).join(" ");
         document.getElementById("modalChart").innerHTML = `
-          <svg class="chart" viewBox="0 0 ${w} ${h}">
-            <polyline fill="none" stroke="#2563eb" stroke-width="2.5" points="${pts.join(" ")}" />
-            ${pts.map((p) => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3.5" fill="#e11d48" />`).join("")}
+          <svg class="chart" viewBox="0 0 ${W} ${H}">
+            <polyline fill="none" stroke="#2563eb" stroke-width="2.5" points="${pts}" />
+            ${history.map((h, idx) => {
+              const x = pad + (idx / Math.max(1, history.length - 1)) * (W - pad * 2);
+              const p = Number(h.activity_price || h.final_price || minP);
+              const y = H - pad - ((p - minP) / Math.max(0.01, maxP - minP)) * (H - pad * 2);
+              return `<circle cx="${x}" cy="${y}" r="4" fill="#e11d48"><title>${h.captured_at.slice(0,16)} ¥${p}</title></circle>`;
+            }).join("")}
           </svg>`;
       } else {
-        document.getElementById("modalChart").innerHTML = '<div style="padding:16px;color:var(--muted);">历史点位不足 2 个，暂不绘制折线</div>';
+        document.getElementById("modalChart").innerHTML = '<div style="padding:20px;text-align:center;color:var(--muted);background:#f8fafc;border-radius:8px;">有效快照不足 2 次，暂无法绘制曲线</div>';
       }
 
-      document.getElementById("modalHistoryBody").innerHTML = history
-        .slice()
-        .reverse()
-        .map(
-          (r) => `
+      document.getElementById("modalHistoryBody").innerHTML = history.slice().reverse().map((h) => `
         <tr>
-          <td>${r.captured_at.slice(0, 16).replace("T", " ")}</td>
-          <td style="font-weight:700;color:var(--red);">¥${r.final_price}</td>
-          <td>${r.api_price ?? "-"} / ${r.dom_price ?? "-"}</td>
-          <td>${r.price_source}</td>
-          <td>${r.activity_summary || "-"}</td>
-        </tr>`
-        )
-        .join("");
-
+          <td>${h.captured_at.slice(0, 16).replace("T", " ")}</td>
+          <td style="font-weight:700;color:var(--red);">${money(h.display_price ?? h.final_price)}</td>
+          <td style="color:var(--green);">${h.first_order_discount > 0 ? `-¥${Number(h.first_order_discount).toFixed(2)}` : "-"}</td>
+          <td style="color:var(--amber);">${h.coin_discount > 0 ? `-¥${Number(h.coin_discount).toFixed(2)}` : "-"}</td>
+          <td style="font-weight:600;">${money(h.activity_price ?? h.final_price)}</td>
+          <td>${h.api_price ?? "-"} / ${h.dom_price ?? "-"}</td>
+          <td>${esc(h.price_source)}</td>
+          <td>${esc(h.activity_summary || "-")}</td>
+        </tr>`).join("");
       document.getElementById("historyModal").style.display = "flex";
     }
 
+    document.getElementById("btnToggleCal").addEventListener("click", () => { showCal = !showCal; renderCampaigns(); });
     document.querySelectorAll(".tabs .btn[data-filter]").forEach((btn) => {
-      btn.onclick = () => {
-        document.querySelectorAll(".tabs .btn").forEach((b) => b.classList.remove("active"));
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tabs .btn[data-filter]").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         currentFilter = btn.dataset.filter;
         renderItems();
-      };
+      });
     });
-    document.getElementById("searchInput").oninput = renderItems;
-    document.getElementById("shopSelect").onchange = loadDashboard;
-
+    document.getElementById("searchInput").addEventListener("input", renderItems);
+    document.getElementById("shopSelect").addEventListener("change", loadDashboard);
     loadDashboard();
   </script>
 </body>

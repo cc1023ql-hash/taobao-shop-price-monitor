@@ -4,8 +4,16 @@ import path from "node:path";
 
 const DEFAULT_DATA_DIR = path.join(import.meta.dirname, "..", "data");
 
+function ensureColumn(db, table, colDef) {
+  const colName = colDef.trim().split(/\s+/)[0];
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name);
+  if (!cols.includes(colName)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${colDef};`);
+  }
+}
+
 /**
- * 初始化并返回 SQLite 数据库实例（基于 Node 24 内置 node:sqlite）
+ * 初始化并返回 SQLite 数据库实例（基于 Node 22.5+/24 内置 node:sqlite）
  * @param {string} [dbPath] 数据库文件路径，测试时可传 ":memory:"
  */
 export function initDb(dbPath) {
@@ -67,12 +75,12 @@ export function initDb(dbPath) {
       shop_id TEXT NOT NULL,
       item_id TEXT NOT NULL,
       captured_at TEXT NOT NULL,
-      raw_price REAL,           -- 页面/接口展示原价或标价
-      final_price REAL,         -- 折后/券后到手价（核心对比口径）
-      api_price REAL,           -- 接口原始价格
-      dom_price REAL,           -- 页面 DOM 渲染价格
-      price_diff_flag INTEGER DEFAULT 0, -- API 与 DOM 是否存在显著差异
-      price_source TEXT DEFAULT 'DOM',   -- API_DOM_VERIFIED | API_ONLY | DOM_ONLY
+      raw_price REAL,
+      final_price REAL,
+      api_price REAL,
+      dom_price REAL,
+      price_diff_flag INTEGER DEFAULT 0,
+      price_source TEXT DEFAULT 'DOM',
       sales_count INTEGER DEFAULT 0,
       activity_summary TEXT DEFAULT '',
       campaign_start TEXT DEFAULT '',
@@ -97,6 +105,32 @@ export function initDb(dbPath) {
     CREATE INDEX IF NOT EXISTS idx_price_item_time ON price_records(item_id, captured_at DESC);
     CREATE INDEX IF NOT EXISTS idx_price_snapshot ON price_records(snapshot_id);
   `);
+
+  // 兼容旧库平滑升级：补齐多口径价格、淘金币、首单礼金与活动同步字段
+  for (const col of [
+    "display_price REAL",
+    "coin_discount REAL DEFAULT 0",
+    "first_order_discount REAL DEFAULT 0",
+    "activity_price REAL",
+    "before_first_order_price REAL",
+    "estimated_promo_price REAL",
+    "promo_calc_note TEXT DEFAULT ''",
+    "rank_badge TEXT DEFAULT ''",
+    "specific_activities_json TEXT DEFAULT '[]'",
+    "activity_window TEXT DEFAULT ''"
+  ]) {
+    ensureColumn(db, "price_records", col);
+  }
+
+  for (const col of [
+    "level TEXT DEFAULT '日常活动'",
+    "rules TEXT DEFAULT ''",
+    "source TEXT DEFAULT '页面自动检测'",
+    "note TEXT DEFAULT ''",
+    "time_text TEXT DEFAULT ''"
+  ]) {
+    ensureColumn(db, "campaigns", col);
+  }
 
   return db;
 }
