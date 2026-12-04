@@ -1,7 +1,14 @@
 .DS_Store
 Thumbs.db
+node_modules/
 backup/
 *.bak*
 output.txt
 *.log
 monitor_state.json
+data/*.db
+data/*.db-*
+data/notify_config.json
+data.js
+collect_result.json
+taobao-price-monitor-*.md

@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>淘宝价格雷达 · 本地监控看板</title>
+  <style>
+    :root { --bg:#f1f5f9; --card:#fff; --text:#0f172a; --muted:#64748b; --border:#e2e8f0; --primary:#2563eb; --red:#e11d48; --green:#16a34a; --amber:#d97706; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif; background:var(--bg); color:var(--text); }
+    header { background:#0f172a; color:#fff; padding:14px 24px; display:flex; align-items:center; justify-content:space-between; }
+    header h1 { margin:0; font-size:18px; display:flex; align-items:center; gap:10px; }
+    select, input { padding:7px 12px; border-radius:6px; border:1px solid var(--border); font-size:13px; }
+    .container { max-width:1360px; margin:20px auto; padding:0 20px; }
+    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin-bottom:20px; }
+    .stat-card { background:var(--card); padding:16px; border-radius:10px; border:1px solid var(--border); }
+    .stat-label { font-size:12px; color:var(--muted); margin-bottom:6px; }
+    .stat-val { font-size:24px; font-weight:700; }
+    .tabs { display:flex; gap:8px; margin-bottom:14px; flex-wrap:wrap; align-items:center; }
+    .btn { padding:7px 14px; border-radius:6px; border:1px solid var(--border); background:#fff; cursor:pointer; font-size:13px; color:var(--text); }
+    .btn.active { background:var(--primary); color:#fff; border-color:var(--primary); }
+    .btn-danger { background:#fee2e2; color:#991b1b; border-color:#fecaca; }
+    .btn-success { background:#dcfce7; color:#166534; border-color:#bbf7d0; }
+    .panel { background:var(--card); border-radius:10px; border:1px solid var(--border); overflow:hidden; margin-bottom:20px; }
+    table { width:100%; border-collapse:collapse; font-size:13px; text-align:left; }
+    th { background:#f8fafc; padding:12px 14px; color:var(--muted); font-weight:600; border-bottom:1px solid var(--border); }
+    td { padding:11px 14px; border-bottom:1px solid var(--border); vertical-align:middle; }
+    tr:hover { background:#f8fafc; }
+    .tag { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+    .tag-ok { background:#dcfce7; color:#166534; }
+    .tag-warn { background:#fef3c7; color:#92400e; }
+    .tag-bad { background:#fee2e2; color:#991b1b; }
+    .tag-blue { background:#dbeafe; color:#1e40af; }
+    .item-cell { display:flex; align-items:center; gap:10px; max-width:340px; }
+    .item-cell img { width:44px; height:44px; object-fit:cover; border-radius:6px; background:#e2e8f0; flex-shrink:0; }
+    .modal-bg { position:fixed; inset:0; background:rgba(15,23,42,.55); display:none; align-items:center; justify-content:center; z-index:999; }
+    .modal { background:#fff; width:760px; max-width:94vw; border-radius:12px; padding:20px; max-height:86vh; overflow:auto; }
+    svg.chart { width:100%; height:220px; background:#f8fafc; border-radius:8px; border:1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>📡 淘宝价格雷达 <span style="font-size:12px;font-weight:400;color:#94a3b8;">被动捕获 · 双检核验 · 异常熔断</span></h1>
+    <div style="display:flex;gap:10px;align-items:center;">
+      <select id="shopSelect"></select>
+      <button class="btn" onclick="loadDashboard()">刷新</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="suspectBanner"></div>
+    <div class="stats" id="statsRow"></div>
+
+    <div class="tabs">
+      <button class="btn active" data-filter="all">全部商品</button>
+      <button class="btn" data-filter="watchlist">⭐ 核心款</button>
+      <button class="btn" data-filter="down">📉 降价</button>
+      <button class="btn" data-filter="up">📈 涨价</button>
+      <button class="btn" data-filter="low30">🔥 近30天新低</button>
+      <button class="btn" data-filter="diff">⚠️ 接口/DOM差异</button>
+      <input id="searchInput" placeholder="搜索标题或商品ID..." style="margin-left:auto;width:240px;" />
+    </div>
+
+    <div class="panel">
+      <table>
+        <thead>
+          <tr>
+            <th>核心</th>
+            <th>商品信息</th>
+            <th>最终到手价</th>
+            <th>上次对比</th>
+            <th>接口价 / 页面价</th>
+            <th>核验来源</th>
+            <th>销量</th>
+            <th>活动明细</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="itemsBody"></tbody>
+      </table>
+    </div>
+
+    <div class="panel" id="suspectPanel" style="display:none;">
+      <div style="padding:14px 16px;font-weight:700;background:#fffbeb;border-bottom:1px solid #fde68a;color:#92400e;">
+        🛡️ 异常快照隔离审查台（已拦截，未污染历史价格主库）
+      </div>
+      <table>
+        <thead>
+          <tr><th>快照ID</th><th>采集时间</th><th>状态</th><th>健康分</th><th>拦截原因</th><th>商品数</th><th>操作</th></tr>
+        </thead>
+        <tbody id="suspectBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="historyModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 id="modalTitle" style="margin:0;font-size:16px;">单品历史价格曲线</h3>
+        <button class="btn" onclick="document.getElementById('historyModal').style.display='none'">关闭</button>
+      </div>
+      <div id="modalChart"></div>
+      <table style="margin-top:14px;">
+        <thead><tr><th>时间</th><th>最终价</th><th>接口价 / 页面价</th><th>来源</th><th>活动</th></tr></thead>
+        <tbody id="modalHistoryBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let dashData = null;
+    let currentFilter = "all";
+
+    async function loadDashboard() {
+      const shopId = document.getElementById("shopSelect").value || "";
+      const res = await fetch(`/api/dashboard?shopId=${encodeURIComponent(shopId)}`);
+      dashData = await res.json();
+      renderShops();
+      renderStats();
+      renderItems();
+      renderSuspects();
+    }
+
+    function renderShops() {
+      const sel = document.getElementById("shopSelect");
+      if (!dashData.shops.length) {
+        sel.innerHTML = '<option value="">暂无店铺数据（请先用插件同步）</option>';
+        return;
+      }
+      sel.innerHTML = dashData.shops
+        .map((s) => `<option value="${s.shop_id}" ${s.shop_id === dashData.activeShop?.shop_id ? "selected" : ""}>${s.shop_name}</option>`)
+        .join("");
+    }
+
+    function renderStats() {
+      const items = dashData.items || [];
+      const downCnt = items.filter((i) => i.diff < 0).length;
+      const upCnt = items.filter((i) => i.diff > 0).length;
+      const lowCnt = items.filter((i) => i.is_30d_low).length;
+      const verifiedCnt = items.filter((i) => i.price_source === "API_DOM_VERIFIED").length;
+      const snap = dashData.latestValid;
+
+      document.getElementById("statsRow").innerHTML = `
+        <div class="stat-card"><div class="stat-label">有效监控商品数</div><div class="stat-val">${items.length}</div></div>
+        <div class="stat-card"><div class="stat-label">降价 / 涨价</div><div class="stat-val"><span style="color:var(--green)">${downCnt}</span> / <span style="color:var(--red)">${upCnt}</span></div></div>
+        <div class="stat-card"><div class="stat-label">近30天新低</div><div class="stat-val" style="color:var(--primary)">${lowCnt}</div></div>
+        <div class="stat-card"><div class="stat-label">API+DOM 双检命中</div><div class="stat-val">${verifiedCnt}</div></div>
+        <div class="stat-card"><div class="stat-label">最新有效快照</div><div class="stat-val" style="font-size:14px;padding-top:6px;">${snap ? snap.captured_at.slice(0, 16).replace("T", " ") : "暂无"}</div></div>
+      `;
+    }
+
+    function renderItems() {
+      const kw = (document.getElementById("searchInput").value || "").trim().toLowerCase();
+      let list = dashData.items || [];
+      if (currentFilter === "watchlist") list = list.filter((i) => i.is_watchlist);
+      if (currentFilter === "down") list = list.filter((i) => i.diff < 0);
+      if (currentFilter === "up") list = list.filter((i) => i.diff > 0);
+      if (currentFilter === "low30") list = list.filter((i) => i.is_30d_low);
+      if (currentFilter === "diff") list = list.filter((i) => i.price_diff_flag);
+      if (kw) list = list.filter((i) => i.title.toLowerCase().includes(kw) || String(i.item_id).includes(kw));
+
+      document.getElementById("itemsBody").innerHTML = list.length
+        ? list
+            .map((it) => {
+              const diffHtml =
+                it.prev_price === null
+                  ? '<span style="color:var(--muted)">首次</span>'
+                  : it.diff === 0
+                  ? '<span style="color:var(--muted)">持平</span>'
+                  : it.diff < 0
+                  ? `<span style="color:var(--green);font-weight:600;">↓ ¥${Math.abs(it.diff)} (${it.diff_pct}%)</span>`
+                  : `<span style="color:var(--red);font-weight:600;">↑ ¥${it.diff} (+${it.diff_pct}%)</span>`;
+              return `
+                <tr>
+                  <td><button class="btn" onclick="toggleWatch('${it.item_id}', ${it.is_watchlist ? 0 : 1})">${it.is_watchlist ? "⭐" : "☆"}</button></td>
+                  <td>
+                    <div class="item-cell">
+                      <img src="${it.pic_url || ""}" onerror="this.style.display='none'" />
+                      <div>
+                        <a href="${it.item_url}" target="_blank" style="color:var(--text);text-decoration:none;font-weight:600;">${it.title}</a>
+                        <div style="font-size:11px;color:var(--muted);">ID: ${it.item_id} ${it.is_30d_low ? '<span class="tag tag-blue">30天新低</span>' : ""}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td style="font-weight:700;color:var(--red);font-size:15px;">¥${it.final_price ?? "-"}</td>
+                  <td>${diffHtml}</td>
+                  <td style="font-size:12px;color:var(--muted);">${it.api_price ?? "-"} / ${it.dom_price ?? "-"} ${it.price_diff_flag ? '<span class="tag tag-warn">有差异</span>' : ""}</td>
+                  <td><span class="tag ${it.price_source === "API_DOM_VERIFIED" ? "tag-ok" : "tag-warn"}">${it.price_source}</span></td>
+                  <td>${it.sales_count || 0}</td>
+                  <td style="font-size:12px;color:#0369a1;max-width:200px;">${it.activity_summary || "-"}</td>
+                  <td><button class="btn" onclick="showHistory('${it.item_id}')">曲线</button></td>
+                </tr>`;
+            })
+            .join("")
+        : '<tr><td colspan="9" style="text-align:center;padding:30px;color:var(--muted);">暂无匹配商品</td></tr>';
+    }
+
+    function renderSuspects() {
+      const list = dashData.suspectSnapshots || [];
+      const panel = document.getElementById("suspectPanel");
+      if (!list.length) {
+        panel.style.display = "none";
+        return;
+      }
+      panel.style.display = "block";
+      document.getElementById("suspectBody").innerHTML = list
+        .map(
+          (s) => `
+        <tr>
+          <td>#${s.id}</td>
+          <td>${s.captured_at.slice(0, 19).replace("T", " ")}</td>
+          <td><span class="tag ${s.status === "BLOCKED" ? "tag-bad" : "tag-warn"}">${s.status}</span></td>
+          <td>${s.health_score}/100</td>
+          <td style="max-width:360px;">${s.reason}</td>
+          <td>${s.item_count}</td>
+          <td style="display:flex;gap:6px;">
+            <button class="btn btn-success" onclick="resolveSnap(${s.id}, 'approve')">确认转正</button>
+            <button class="btn btn-danger" onclick="resolveSnap(${s.id}, 'discard')">作废</button>
+          </td>
+        </tr>`
+        )
+        .join("");
+    }
+
+    async function toggleWatch(itemId, isWatchlist) {
+      await fetch("/api/watchlist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ itemId, isWatchlist }),
+      });
+      loadDashboard();
+    }
+
+    async function resolveSnap(id, action) {
+      await fetch(`/api/snapshots/${id}/resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      loadDashboard();
+    }
+
+    async function showHistory(itemId) {
+      const res = await fetch(`/api/items/${encodeURIComponent(itemId)}`);
+      const { item, history } = await res.json();
+      document.getElementById("modalTitle").textContent = `📈 ${item?.title || itemId} 历史价格曲线`;
+
+      const prices = history.map((h) => Number(h.final_price || 0)).filter((n) => n > 0);
+      if (prices.length >= 2) {
+        const minP = Math.min(...prices) * 0.95;
+        const maxP = Math.max(...prices) * 1.05 || 100;
+        const w = 700, h = 180, pad = 24;
+        const pts = history.map((pt, idx) => {
+          const x = pad + (idx / (history.length - 1)) * (w - pad * 2);
+          const y = h - pad - ((Number(pt.final_price) - minP) / Math.max(maxP - minP, 1)) * (h - pad * 2);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        });
+        document.getElementById("modalChart").innerHTML = `
+          <svg class="chart" viewBox="0 0 ${w} ${h}">
+            <polyline fill="none" stroke="#2563eb" stroke-width="2.5" points="${pts.join(" ")}" />
+            ${pts.map((p) => `<circle cx="${p.split(",")[0]}" cy="${p.split(",")[1]}" r="3.5" fill="#e11d48" />`).join("")}
+          </svg>`;
+      } else {
+        document.getElementById("modalChart").innerHTML = '<div style="padding:16px;color:var(--muted);">历史点位不足 2 个，暂不绘制折线</div>';
+      }
+
+      document.getElementById("modalHistoryBody").innerHTML = history
+        .slice()
+        .reverse()
+        .map(
+          (r) => `
+        <tr>
+          <td>${r.captured_at.slice(0, 16).replace("T", " ")}</td>
+          <td style="font-weight:700;color:var(--red);">¥${r.final_price}</td>
+          <td>${r.api_price ?? "-"} / ${r.dom_price ?? "-"}</td>
+          <td>${r.price_source}</td>
+          <td>${r.activity_summary || "-"}</td>
+        </tr>`
+        )
+        .join("");
+
+      document.getElementById("historyModal").style.display = "flex";
+    }
+
+    document.querySelectorAll(".tabs .btn[data-filter]").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tabs .btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentFilter = btn.dataset.filter;
+        renderItems();
+      };
+    });
+    document.getElementById("searchInput").oninput = renderItems;
+    document.getElementById("shopSelect").onchange = loadDashboard;
+
+    loadDashboard();
+  </script>
+</body>
+</html>

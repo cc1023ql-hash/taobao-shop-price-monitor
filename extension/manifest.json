@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "淘宝价格雷达 (Price Radar)",
+  "version": "1.0.0",
+  "description": "被动监听淘宝/天猫店铺原生数据 + DOM交叉核验 + 异常价熔断，低风控同步到本地看板。",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "http://127.0.0.1:18900/*",
+    "http://localhost:18900/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "淘宝价格雷达",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.taobao.com/*",
+        "*://*.tmall.com/*"
+      ],
+      "js": ["main-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "*://*.taobao.com/*",
+        "*://*.tmall.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
