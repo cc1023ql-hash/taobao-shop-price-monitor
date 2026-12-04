@@ -38,7 +38,7 @@
 5. 看板：第 2 步里已有 <工作目录>/index.html 标签页就 navigate_page(type:"reload") 再 select_page(bringToFront:true)；没有就 new_page 打开 file:///<工作目录>/index.html。
 6. 只根据第 4 步输出的 JSON 用简体中文汇报。先说结论，不要编造原价或活动时间：
    - 【核验】：主图有效数/总数（补救数）、价格节点匹配数/总数（过滤的榜单卡数）、核心款 rawPriceText 和展示价是否对齐；
-   - 【活动时间表（标准时钟格式）】：列出当前进行中及即将开始的活动，统一用 `YYYY-MM-DD HH:mm ~ YYYY-MM-DD HH:mm`（如 `2026-12-08 20:00 ~ 2026-12-12 23:59`；未写明具体几点标「具体时间待确认」，预估标「不确定」），并注明 campaignSyncSummary 中每个活动同步覆盖的商品数和核心款数；
+   - 【活动时间表（标准时钟格式）】：列出当前进行中及即将开始的活动（严格按具体时刻判定，未到开卖点的如今晚 20:00 归入「即将开始」），统一用 `YYYY-MM-DD HH:mm ~ YYYY-MM-DD HH:mm`（如 `2026-12-04 20:00 ~ 2026-12-14 23:59`；未写明具体几点标「具体时间待确认」，预估标「不确定」），并注明 campaignSyncSummary 中每个活动同步覆盖的商品数和核心款数；
    - 【价格变动与具体活动明细】：快照时间、对比基准、商品总数、降价/涨价数、近7天/30天新低，以及重点涨跌明细（displayPrice、firstOrderDiscount、coinDiscount、activityPrice、beforeFirstOrderPrice、foldText、discountType、activitySummary，不含热销榜/回购榜等非促销标签）；
    - 【核心款对比表】（watchlistSummary，含当前绑定的具体活动与标准时钟起止时间）；
    - 【产物与通知】：日报路径、data.js 是否更新、通知是否触发（alert）、看板是否刷新。
