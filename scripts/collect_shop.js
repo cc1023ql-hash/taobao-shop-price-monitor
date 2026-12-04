@@ -253,7 +253,7 @@ async () => {
   };
 
   // 4. 采集店铺/平台活动规则与限时红包信息
-  const PROMO_RE = /满\d+|减\d+|首单|新客|加补|补贴|立减|优惠券|店铺券|领券|购物津贴|跨店|淘金币|支付宝|88VIP|红包|大促|预售|定金|狂欢|年货节|双1[12]|618|三八|38|焕新|明晚|开抢|限时/;
+  const PROMO_RE = /满\d+|减\d+|首单|新客|加补|补贴|立减|优惠券|店铺券|领券|购物津贴|跨店|淘金币|支付宝|88VIP|红包|大促|预售|定金|狂欢|年货节|双1[12]|双旦|礼遇季|圣诞|元旦|618|三八|38|焕新|品类券|前N件|官方补贴|聚划算|百亿补贴|天天特卖|明晚|开抢|限时/;
   const isVisible = (el) => {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return false;
@@ -264,7 +264,7 @@ async () => {
 
   const promoLines = new Set();
   const addPromoLine = (txt) => {
-    if (!txt || txt.length < 4 || txt.length > 140) return;
+    if (!txt || txt.length < 4 || txt.length > 220) return;
     if (!PROMO_RE.test(txt)) return;
     if (/人付款|人收货|已售/.test(txt)) return;
     if (/综合\s*销量.*价格/.test(txt) || /^限时红包$/.test(txt)) return;
@@ -292,7 +292,7 @@ async () => {
 
   const topLimit = 1800;
   document.querySelectorAll("div, span, p, a, li, em, strong, b, button").forEach((el) => {
-    if (el.children.length > 2 || insideItemCard(el)) return;
+    if (el.children.length > 4 || insideItemCard(el)) return;
     const rect = el.getBoundingClientRect();
     if (rect.top + window.scrollY > topLimit || !isVisible(el)) return;
     addPromoLine(cleanText(el.innerText));
@@ -348,7 +348,7 @@ async () => {
         groups["支付优惠"].push(line);
       } else if (/满\d+.*减\d+|店铺券|优惠券|领券|入会/.test(line)) {
         groups["店铺满减券"].push(line);
-      } else if (/88VIP|大促|预售|定金|狂欢|年货节|双1[12]|618|三八|38|焕新/.test(line)) {
+      } else if (/88VIP|大促|预售|定金|狂欢|年货节|双1[12]|双旦|礼遇季|圣诞|元旦|618|三八|38|焕新|前N件/.test(line)) {
         groups["大促/会员活动"].push(line);
       }
     }
@@ -652,27 +652,39 @@ async () => {
   const extractActivityTime = (line) => {
     const s = String(line || "");
     const now = new Date();
-    // 1) 完整起止日期+时刻：12月4日20:00-12月6日23:59 / 12.4 20点至12.6 24点 / 12.4 20时-12.6 24时
-    let m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)\s*[-~至到]\s*(?:(\d{1,2})[月./](\d{1,2})日?\s*)?(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)/);
+    // 1) 完整起止日期+时刻：12月4日20:00-12月6日23:59 / 12月4日 20:00-23:59 / 12.4 晚8点至12.6 24点
+    let m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(早|上午|中午|下午|晚上|晚)?\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)\s*[-~至到]\s*(?:(\d{1,2})[月./](\d{1,2})日?\s*)?(早|上午|中午|下午|晚上|晚)?\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)/);
     if (m) {
       const sd = resolveYMD(m[1], m[2], now);
-      const ed = m[6] && m[7] ? resolveYMD(m[6], m[7], now) : sd;
-      const st = normClock(m[3], m[4] || m[5], false);
-      const et = normClock(m[8], m[9] || m[10], false);
+      const ed = m[7] && m[8] ? resolveYMD(m[7], m[8], now) : sd;
+      const st = normClock(m[4], m[5] || m[6], /下午|晚/.test(m[3] || ""));
+      const et = normClock(m[10], m[11] || m[12], /下午|晚/.test(m[9] || ""));
       if (sd && st && ed && et) return { startTime: `${sd} ${st}`, endTime: `${ed} ${et}`, timeText: m[0], timeConfirmed: true };
     }
-    // 2) 单日期+时刻：12月4日20:00开抢 / 12.4 20点开始 / 12月6日23:59结束
-    m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)(开抢|开启|开始|截至|截止|结束)?/);
+    // 2) 单日期+时刻：12月4日20:00开抢 / 12.4 晚8点开始 / 12月6日23:59结束
+    m = s.match(/(\d{1,2})[月./](\d{1,2})日?\s*(早|上午|中午|下午|晚上|晚)?\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)(开抢|开启|开始|开卖|截至|截止|结束)?/);
     if (m) {
       const d = resolveYMD(m[1], m[2], now);
-      const t = normClock(m[3], m[4] || m[5], false);
+      const t = normClock(m[4], m[5] || m[6], /下午|晚/.test(m[3] || ""));
       if (d && t) {
-        const isEnd = /截至|截止|结束/.test(m[6] || "");
+        const isEnd = /截至|截止|结束/.test(m[7] || "");
         return { startTime: isEnd ? "" : `${d} ${t}`, endTime: isEnd ? `${d} ${t}` : "", timeText: m[0], timeConfirmed: true };
       }
     }
-    // 3) 今晚/明晚/今天/明天 + 时刻：明晚8点 / 今晚20:00开抢 / 今日23:59结束
-    m = s.match(/(今晚|今天|今日|明晚|明天|明日)\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)(开抢|开启|开始|截至|截止|结束)?/);
+    // 3a) 今晚/明晚/今天/明天 + 起止时刻：明晚8点-12点 / 今晚20:00至23:59
+    m = s.match(/(今晚|今天|今日|明晚|明天|明日)\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)\s*[-~至到]\s*(早|上午|中午|下午|晚上|晚)?\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)/);
+    if (m) {
+      const target = new Date(now.getTime() + (/明/.test(m[1]) ? 86400000 : 0));
+      const isEve = /晚/.test(m[1]);
+      const st = normClock(m[2], m[3] || m[4], isEve);
+      const et = normClock(m[6], m[7] || m[8], isEve || /下午|晚/.test(m[5] || ""));
+      if (st && et) {
+        const dStr = fmtDate(target);
+        return { startTime: `${dStr} ${st}`, endTime: `${dStr} ${et}`, timeText: m[0], timeConfirmed: true };
+      }
+    }
+    // 3b) 今晚/明晚/今天/明天 + 单时刻：明晚8点 / 今晚20:00开抢 / 今日23:59结束
+    m = s.match(/(今晚|今天|今日|明晚|明天|明日)\s*(\d{1,2})(?::(\d{2})|[点时](\d{2})?分?)(开抢|开启|开始|开卖|截至|截止|结束)?/);
     if (m) {
       const target = new Date(now.getTime() + (/明/.test(m[1]) ? 86400000 : 0));
       const t = normClock(m[2], m[3] || m[4], /晚/.test(m[1]));
@@ -709,12 +721,13 @@ async () => {
     detectedActivities.push(act);
   };
 
+  const nowDateTimeStr = fmtDateTime(new Date());
   for (const line of dedupedPromoLines) {
     if (/天降红包|限时红包|您还需要消费/.test(line)) continue;
-    const isUpcoming = /明晚|明天|即将|预售|预告|开抢|开启/.test(line);
     let name = "";
     let level = "日常活动";
     if (/双12|双十二/.test(line)) { name = "双12"; level = "A级活动"; }
+    else if (/双旦|礼遇季/.test(line)) { name = "双旦礼遇季"; level = "A级活动"; }
     else if (/双11|双十一/.test(line)) { name = "双11 全球狂欢季"; level = "S级大促"; }
     else if (/年货节/.test(line)) { name = "年货节"; level = "A级活动"; }
     else if (/三八|38|焕新/.test(line)) { name = "三八焕新节"; level = "A级活动"; }
@@ -724,6 +737,10 @@ async () => {
     else if (/跨店满\d+减\d+/.test(line)) { name = "跨店满减活动"; level = "A级活动"; }
     if (name) {
       const tm = extractActivityTime(line);
+      if (tm.endTime && tm.endTime < nowDateTimeStr) continue;
+      const isUpcoming = tm.startTime
+        ? tm.startTime > nowDateTimeStr
+        : /明晚|明天|即将|预售|预告|开抢|开启|开卖/.test(line);
       pushAct({
         name,
         level,

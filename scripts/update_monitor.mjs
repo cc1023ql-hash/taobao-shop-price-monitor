@@ -51,6 +51,8 @@ const DEFAULT_CAMPAIGNS = [
     name: "2026 双11 全球狂欢季",
     startDate: "2026-10-15",
     endDate: "2026-11-11",
+    startTime: "",
+    endTime: "",
     level: "S级大促",
     rules: "待核实（往年为官方立减 + 跨店满减 + 店铺券叠加）",
     note: "历史参考区间，日期为按往年规律预估，不确定",
@@ -58,22 +60,40 @@ const DEFAULT_CAMPAIGNS = [
   },
   {
     id: "2026-double12",
-    name: "2026 双12",
-    startDate: "2026-12-08",
-    endDate: "2026-12-12",
+    name: "2026 双12 狂欢节",
+    startDate: "2026-12-04",
+    endDate: "2026-12-14",
+    startTime: "2026-12-04 20:00",
+    endTime: "2026-12-14 23:59",
+    timeConfirmed: true,
     level: "A级活动",
-    rules: "待官方公布",
-    note: "日期按往年规律预估，不确定",
-    source: "预估"
+    rules: "官方立减为主（单件直降无需凑单），可叠加店铺券/品类券/跨店满减/前N件优惠",
+    note: "官方规则：2026-12-04 20:00 开卖至 2026-12-14 23:59 结束；与双旦礼遇季衔接",
+    source: "官方规则（淘宝学习中心）"
+  },
+  {
+    id: "2026-double-dan",
+    name: "2026 双旦礼遇季",
+    startDate: "2026-12-15",
+    endDate: "2026-12-25",
+    startTime: "2026-12-15 00:00",
+    endTime: "2026-12-25 23:59",
+    timeConfirmed: true,
+    level: "A级活动",
+    rules: "双旦礼遇季衔接双12，主打官方立减、礼赠满减及店铺券叠加",
+    note: "官方规则：2026-12-15 00:00 开卖至 2026-12-25 23:59 结束",
+    source: "官方规则（淘宝学习中心）"
   },
   {
     id: "2027-newyear",
     name: "2027 年货节",
     startDate: "2027-01-05",
     endDate: "2027-01-20",
+    startTime: "",
+    endTime: "",
     level: "A级活动",
-    rules: "待官方公布",
-    note: "日期按往年规律预估，不确定",
+    rules: "待官方公布（往年主打官方立减/跨店满减）",
+    note: "按往年规律预估（开卖通常为晚20:00），具体日期与时刻以官方公告为准，不确定",
     source: "预估"
   },
   {
@@ -81,9 +101,11 @@ const DEFAULT_CAMPAIGNS = [
     name: "2027 三八焕新节",
     startDate: "2027-02-27",
     endDate: "2027-03-08",
+    startTime: "",
+    endTime: "",
     level: "A级活动",
-    rules: "待官方公布",
-    note: "日期按往年规律预估，不确定",
+    rules: "待官方公布（往年主打官方立减/跨店满减）",
+    note: "按往年规律预估（开卖通常为晚20:00），具体日期与时刻以官方公告为准，不确定",
     source: "预估"
   },
   {
@@ -91,9 +113,11 @@ const DEFAULT_CAMPAIGNS = [
     name: "2027 618 年中大促",
     startDate: "2027-05-20",
     endDate: "2027-06-20",
+    startTime: "",
+    endTime: "",
     level: "S级大促",
-    rules: "待官方公布",
-    note: "日期按往年规律预估，不确定",
+    rules: "待官方公布（往年分波次开卖，主打官方立减 + 跨店满减）",
+    note: "按往年规律预估（开卖通常为晚20:00），具体日期与时刻以官方公告为准，不确定",
     source: "预估"
   }
 ];
@@ -354,11 +378,41 @@ function formatCampaignWindow(c) {
   return "";
 }
 
-function matchItemCampaigns(item, campaigns, curDay) {
-  const active = campaigns.filter((c) => c.startDate <= curDay && curDay <= c.endDate);
+function campStartDt(c) {
+  if (!c) return "";
+  if (c.startTime && c.startTime.length >= 16) return c.startTime.slice(0, 16);
+  return c.startDate ? `${c.startDate} 00:00` : "";
+}
+
+function campEndDt(c) {
+  if (!c) return "";
+  if (c.endTime && c.endTime.length >= 16) return c.endTime.slice(0, 16);
+  return c.endDate ? `${c.endDate} 23:59` : "";
+}
+
+function toRefDateTime(dateLabelOrDay) {
+  const s = String(dateLabelOrDay || "").trim();
+  if (s.length >= 16 && /^\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}/.test(s)) return s.slice(0, 16);
+  const d = dayKey(s);
+  return d ? `${d} 12:00` : "";
+}
+
+function getCampaignStatusAt(c, dateLabelOrDay) {
+  const refDt = toRefDateTime(dateLabelOrDay);
+  const st = campStartDt(c);
+  const et = campEndDt(c);
+  if (!refDt || !st || !et) return "未知";
+  if (refDt < st) return "未开始";
+  if (refDt > et) return "已结束";
+  return "进行中";
+}
+
+function matchItemCampaigns(item, campaigns, refDateTime) {
+  const curDay = dayKey(refDateTime);
+  const active = campaigns.filter((c) => getCampaignStatusAt(c, refDateTime) === "进行中");
   const upcoming = campaigns
-    .filter((c) => c.startDate > curDay && dayDiff(curDay, c.startDate) <= 3)
-    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+    .filter((c) => getCampaignStatusAt(c, refDateTime) === "未开始" && dayDiff(curDay, c.startDate) <= 3)
+    .sort((a, b) => campStartDt(a).localeCompare(campStartDt(b)));
   const promoText = `${item.activityTag || ""} ${item.platformPromo || ""} ${item.firstOrderPromo || ""}`;
   const matched = [];
   const seen = new Set();
@@ -389,13 +443,13 @@ function matchItemCampaigns(item, campaigns, curDay) {
       push(c, "进行中");
     }
   }
-  // 若有 3 天内即将开始的页面实测预告活动，也同步附带预告标签
+  // 若有 3 天内即将开始（含当天稍晚开卖）的官方或页面实测预告活动，也同步附带预告标签
   for (const c of upcoming) {
-    if (c.source === "页面实测" || c.source === "页面自动检测") {
+    if (c.source === "页面实测" || c.source === "页面自动检测" || /官方/.test(c.source || "")) {
       push(c, "即将开始");
     }
   }
-  const activityWindow = matched.length ? matched.map((m) => `${m.name}（${m.window || "具体时间待确认"}）`).join("；") : "";
+  const activityWindow = matched.length ? matched.map((m) => `${m.name}${m.status === "即将开始" ? "（即将开始）" : ""}（${m.window || "具体时间待确认"}）`).join("；") : "";
   const rawCardActs = Array.isArray(item.cardActivities)
     ? item.cardActivities
     : [
@@ -410,7 +464,8 @@ function matchItemCampaigns(item, campaigns, curDay) {
     specificActivities.push(a);
   }
   for (const lc of matched) {
-    const label = lc.window ? `${lc.name}｜${lc.window}` : lc.name;
+    const prefix = lc.status === "即将开始" ? `${lc.name}（即将开始）` : lc.name;
+    const label = lc.window ? `${prefix}｜${lc.window}` : prefix;
     if (!actSeen.has(label)) {
       actSeen.add(label);
       specificActivities.push(label);
@@ -423,6 +478,7 @@ function matchItemCampaigns(item, campaigns, curDay) {
 function campaignMatchKey(name) {
   const s = String(name || "");
   if (/双12|双十二/.test(s)) return "double12";
+  if (/双旦|礼遇季/.test(s)) return "double-dan";
   if (/双11|双十一/.test(s)) return "double11";
   if (/年货节/.test(s)) return "newyear";
   if (/三八|38|焕新/.test(s)) return "womenday";
@@ -442,7 +498,9 @@ function campaignMatchKey(name) {
  *   - 若检测到进行中的自动活动，自动新增或将 endDate 顺延至当日；
  *   - 未包含明确日期线索的未来预告不会编造日期。
  */
-function autoSyncCampaigns(campaigns, captured, day, manualIds) {
+function autoSyncCampaigns(campaigns, captured, refDateTime, manualIds) {
+  const day = dayKey(refDateTime);
+  const refDt = toRefDateTime(refDateTime);
   const list = campaigns.map((c) => ({ ...c }));
   const updates = [];
   const detected = Array.isArray(captured?.detectedActivities) ? captured.detectedActivities : [];
@@ -451,11 +509,12 @@ function autoSyncCampaigns(campaigns, captured, day, manualIds) {
     if (!act || !act.name) continue;
     const key = campaignMatchKey(act.name);
     const parsedRange = parseExplicitDateRange(act.rawText || act.rules || "", day);
+    const actStatus = act.startTime && act.startTime > refDt ? "upcoming" : act.status;
 
     // 寻找最匹配的现有活动（同类型且时间接近）
     const matched = list.find((c) => {
       if (campaignMatchKey(c.name) !== key) return false;
-      if (act.status === "ongoing") {
+      if (actStatus === "ongoing") {
         // 覆盖当天，或是昨天刚结束的同款活动（允许顺延）
         return (c.startDate <= day && day <= c.endDate) || c.endDate === addDays(day, -1);
       }
@@ -469,7 +528,7 @@ function autoSyncCampaigns(campaigns, captured, day, manualIds) {
       let changed = false;
       const changes = [];
 
-      if (act.status === "ongoing" && day > matched.endDate && matched.source !== "预估") {
+      if (actStatus === "ongoing" && day > matched.endDate && matched.source === "页面自动检测") {
         matched.endDate = day;
         changed = true;
         changes.push(`结束日期顺延至 ${day}`);
@@ -515,7 +574,7 @@ function autoSyncCampaigns(campaigns, captured, day, manualIds) {
     }
 
     // 未命中现有活动：新增
-    if (act.status === "ongoing") {
+    if (actStatus === "ongoing") {
       const startDate = (act.startTime && dayKey(act.startTime)) || (parsedRange ? parsedRange.startDate : day);
       const endDate = (act.endTime && dayKey(act.endTime)) || (parsedRange && parsedRange.endDate >= day ? parsedRange.endDate : day);
       const newCamp = normalizeCampaign({
@@ -534,7 +593,7 @@ function autoSyncCampaigns(campaigns, captured, day, manualIds) {
       });
       list.push(newCamp);
       updates.push({ action: "added", name: newCamp.name, detail: `${formatCampaignWindow(newCamp) || `${newCamp.startDate}~${newCamp.endDate}`}（进行中）` });
-    } else if (act.status === "upcoming" && (parsedRange || act.startTime)) {
+    } else if (actStatus === "upcoming" && (parsedRange || act.startTime)) {
       const startDate = (act.startTime && dayKey(act.startTime)) || parsedRange.startDate;
       const endDate = (act.endTime && dayKey(act.endTime)) || (parsedRange ? parsedRange.endDate : startDate);
       const newCamp = normalizeCampaign({
@@ -589,8 +648,8 @@ function mergeWatchlist(existing) {
   return result;
 }
 
-function campaignsOnDay(campaigns, day) {
-  return campaigns.filter((c) => c.startDate <= day && day <= c.endDate);
+function campaignsOnDay(campaigns, dateLabelOrDay) {
+  return campaigns.filter((c) => getCampaignStatusAt(c, dateLabelOrDay) === "进行中");
 }
 
 function sortReportsDesc(reports) {
@@ -960,12 +1019,13 @@ function buildBlockedMarkdown(dateLabel, reason) {
   ].join("\n");
 }
 
-function campaignOverview(campaigns, day) {
-  const current = campaignsOnDay(campaigns, day);
-  const upcoming = campaigns.filter((c) => c.startDate > day).sort((a, b) => a.startDate.localeCompare(b.startDate));
+function campaignOverview(campaigns, dateLabelOrDay) {
+  const refDt = toRefDateTime(dateLabelOrDay);
+  const current = campaigns.filter((c) => getCampaignStatusAt(c, refDt) === "进行中");
+  const upcoming = campaigns.filter((c) => getCampaignStatusAt(c, refDt) === "未开始").sort((a, b) => campStartDt(a).localeCompare(campStartDt(b)));
   const recent = campaigns
-    .filter((c) => c.endDate < day)
-    .sort((a, b) => b.endDate.localeCompare(a.endDate))
+    .filter((c) => getCampaignStatusAt(c, refDt) === "已结束")
+    .sort((a, b) => campEndDt(b).localeCompare(campEndDt(a)))
     .slice(0, 2);
   return { current, upcoming, recent, next: upcoming[0] || null };
 }
@@ -980,7 +1040,7 @@ function buildSuccessMarkdown(ctx) {
     items, rises, drops, added, removed, unchangedCount, statsMap, campaigns, watchlist, totalDays, totalSnapshots
   } = ctx;
   const day = dayKey(dateLabel);
-  const ov = campaignOverview(campaigns, day);
+  const ov = campaignOverview(campaigns, dateLabel);
   const L = [];
 
   L.push(`# ${STORE_LABEL} 优惠拆解与差价日报（${dateLabel}）`);
@@ -1083,9 +1143,11 @@ function buildSuccessMarkdown(ctx) {
   } else {
     L.push("- **本轮自动更新**：无新增或变更的活动日历条目。");
   }
-  L.push(`- **当前进行中**：${ov.current.length ? ov.current.map((c) => `${c.name}（${c.startDate}~${c.endDate}，${c.level}，来源：${c.source}）`).join("；") : "无登记活动"}`);
+  L.push(`- **当前进行中**：${ov.current.length ? ov.current.map((c) => `${c.name}（${formatCampaignWindow(c)}，${c.level}，来源：${c.source}）`).join("；") : "无进行中活动"}`);
   if (ov.next) {
-    L.push(`- **下一场活动**：${ov.next.name}，${ov.next.startDate} 开始（距今 ${dayDiff(day, ov.next.startDate)} 天），${ov.next.level}，规则：${ov.next.rules || "待公布"}（来源：${ov.next.source}）`);
+    const dDiff = dayDiff(day, ov.next.startDate);
+    const whenTxt = dDiff === 0 && ov.next.startTime ? `今日 ${ov.next.startTime.slice(11, 16)} 开始` : `${formatCampaignWindow(ov.next)}（距今 ${dDiff} 天）`;
+    L.push(`- **下一场活动**：${ov.next.name}，${whenTxt}，${ov.next.level}，规则：${ov.next.rules || "待公布"}（来源：${ov.next.source}）`);
   } else {
     L.push("- **下一场活动**：暂无登记，可在看板“活动日历”中新增。");
   }
@@ -1158,11 +1220,17 @@ async function main() {
   const { campaigns: baseCampaigns, manualIds } = mergeCampaigns(existing.campaigns);
   const watchlist = mergeWatchlist(existing.watchlist);
 
-  // 分支 2：仅迁移结构
+  // 分支 2：仅迁移结构（同步刷新活动日历、快照活动标签及各商品关联活动窗口）
   if (args.migrate) {
     const reports = sortReportsDesc(existing.reports).map((r) => ({
       ...r,
-      campaignTags: campaignsOnDay(baseCampaigns, dayKey(r.date)).map((c) => c.name)
+      campaignTags: campaignsOnDay(baseCampaigns, r.date).map((c) => c.name),
+      items: Array.isArray(r.items)
+        ? r.items.map((it) => ({
+            ...it,
+            ...matchItemCampaigns(it, baseCampaigns, r.date)
+          }))
+        : []
     }));
     if (!args.dryRun) fs.writeFileSync(DATA_JS_PATH, serializeDataJs({ reports, campaigns: baseCampaigns, watchlist }), "utf8");
     writeOutput({
@@ -1196,7 +1264,7 @@ async function main() {
 
   // 自动检测页面活动并同步更新活动日历
   const curDay = dayKey(dateLabel);
-  const { campaigns, campaignUpdates } = autoSyncCampaigns(baseCampaigns, captured, curDay, manualIds);
+  const { campaigns, campaignUpdates } = autoSyncCampaigns(baseCampaigns, captured, dateLabel, manualIds);
 
   // 基准快照：同时间戳之外、时间早于本次的最近一次快照
   const newTs = parseDateLabel(dateLabel);
@@ -1323,7 +1391,7 @@ async function main() {
       originPrice,
       activityTag,
       rankBadge: String(raw.rankBadge || ""),
-      ...matchItemCampaigns({ activityTag, firstOrderPromo, platformPromo: raw.platformPromo, cardActivities: raw.cardActivities }, campaigns, curDay),
+      ...matchItemCampaigns({ activityTag, firstOrderPromo, platformPromo: raw.platformPromo, cardActivities: raw.cardActivities }, campaigns, dateLabel),
       firstOrderPromo: String(firstOrderPromo || ""),
       platformPromo: String(raw.platformPromo || ""),
       priceDiff
@@ -1344,14 +1412,14 @@ async function main() {
     date: dateLabel,
     store: STORE_LABEL,
     sourceUrl: captured.url || DEFAULT_SOURCE_URL,
-    campaignTags: campaignsOnDay(campaigns, curDay).map((c) => c.name),
+    campaignTags: campaignsOnDay(campaigns, dateLabel).map((c) => c.name),
     redPacketInfo: captured.redPacketInfo || { detected: false, amount: 0, text: "" },
     promos: Array.isArray(captured.promos) ? captured.promos : [],
     items: normalizedItems
   };
 
   const nextReports = sortReportsDesc([newReport, ...others]).map((r) =>
-    r === newReport ? r : { ...r, campaignTags: campaignsOnDay(campaigns, dayKey(r.date)).map((c) => c.name) }
+    r === newReport ? r : { ...r, campaignTags: campaignsOnDay(campaigns, r.date).map((c) => c.name) }
   );
 
   const history = buildHistory(nextReports);
@@ -1400,7 +1468,7 @@ async function main() {
     if (args.cleanup && fs.existsSync(args.input)) fs.unlinkSync(args.input);
   }
 
-  const ov = campaignOverview(campaigns, curDay);
+  const ov = campaignOverview(campaigns, dateLabel);
   const itemById = new Map(normalizedItems.map((x) => [x.itemId, x]));
   const watchOriginMap = new Map(watchlist.filter((w) => typeof w.originPrice === "number" && w.originPrice > 0).map((w) => [w.itemId, w.originPrice]));
   const briefChange = (x) => {
@@ -1497,7 +1565,19 @@ async function main() {
       return [...map.values()];
     })(),
     nextCampaign: ov.next
-      ? { name: ov.next.name, startDate: ov.next.startDate, endDate: ov.next.endDate, daysUntil: dayDiff(curDay, ov.next.startDate), level: ov.next.level, rules: ov.next.rules, source: ov.next.source }
+      ? {
+          id: ov.next.id,
+          name: ov.next.name,
+          startDate: ov.next.startDate,
+          endDate: ov.next.endDate,
+          startTime: ov.next.startTime || "",
+          endTime: ov.next.endTime || "",
+          window: formatCampaignWindow(ov.next),
+          daysUntil: dayDiff(curDay, ov.next.startDate),
+          level: ov.next.level,
+          rules: ov.next.rules,
+          source: ov.next.source
+        }
       : null,
     topDrops: drops.slice(0, 8).map(briefChange),
     topRises: rises.slice(0, 8).map(briefChange),
